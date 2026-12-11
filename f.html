@@ -1,0 +1,1554 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>全材质辐射模拟器 | 20种核素 含Am-241/Cf-252</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: "Microsoft Yahei", sans-serif;
+        }
+        body {
+            background: #080808;
+            height: 100vh;
+            overflow: hidden;
+            color: #ccc;
+        }
+        #canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+        }
+
+.control-panel {
+    position: fixed;
+    top: 10px;
+    right: 10px;
+    width: 280px;
+    height: 90vh;         /* 新增 */
+    background: rgba(25,25,25,0.9);
+    border: 1px solid #555;
+    border-radius: 8px;
+    padding: 15px;
+    z-index: 20;
+    transition: width 0.3s ease, padding 0.3s ease;
+    overflow-y: auto;      /* 新增（上下滑动） */
+    overflow-x: hidden;    /* 新增（禁止左右滑） */
+}
+/* 新增：面板收起样式 */
+.control-panel.collapsed {
+    width: 40px;
+    padding: 15px 5px;
+}
+/* 新增：收起时隐藏内部内容 */
+.control-panel.collapsed > div {
+    display: none !important;
+}
+        .ctrl-group {
+            margin-bottom: 14px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #333;
+        }
+        .ctrl-group:last-child {
+            border: none;
+            margin-bottom: 0;
+        }
+        label {
+            display: block;
+            margin: 6px 0 4px;
+            font-size: 14px;
+        }
+        select, input[type="range"], button {
+            width: 100%;
+            padding: 5px;
+            background: #222;
+            color: #eee;
+            border: 1px solid #555;
+            border-radius: 4px;
+            outline: none;
+        }
+        select {
+            max-height: 180px;
+        }
+        button {
+            cursor: pointer;
+            margin-top: 4px;
+        }
+        .radio-row {
+            display: flex;
+            gap: 8px;
+            margin: 8px 0;
+        }
+        .radio-item {
+            flex: 1;
+            text-align: center;
+            font-size: 13px;
+        }
+        .tip-text {
+            font-size: 12px;
+            color: #999;
+            margin-top: 4px;
+        }
+
+        .shield {
+            width: 30px;
+            height: 220px;
+            position: absolute;
+            cursor: grab;
+            user-select: none;
+            z-index: 7;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 16px;
+            color: #111;
+            border: 2px solid #777;
+            transition: background-color 0.3s;
+        }
+        .shield:active { cursor: grabbing; }
+        .iron.active {
+            background: #ff6633 !important;
+            border-color: #ffaa00;
+        }
+
+        .source {
+            width: 120px;
+            height: 120px;
+            border-radius: 50%;
+            background: radial-gradient(circle, #888 0%, #444 100%);
+            box-shadow: 0 0 15px rgba(100,100,100,0.3);
+            position: absolute;
+            cursor: grab;
+            user-select: none;
+            z-index: 6;
+        }
+        .source:active { cursor: grabbing; }
+
+        .be-block {
+            width: 80px;
+            height: 80px;
+            background: linear-gradient(135deg, #a0a0a0, #707070);
+            position: absolute;
+            cursor: grab;
+            user-select: none;
+            z-index: 7;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 20px;
+            color: #111;
+            border: 2px solid #999;
+            transition: width 0.2s, height 0.2s;
+        }
+        .be-block:active { cursor: grabbing; }
+
+        .lead { background: linear-gradient(90deg, #333, #555, #333); }
+        .paper { background: #f5f5f5; }
+        .wood { background: linear-gradient(180deg, #a06c38, #7a4f24); }
+        .plastic { background: linear-gradient(135deg, #82b8d8, #5a94b8); }
+        .iron { background: linear-gradient(135deg, #888, #555); transition: width 0.2s; }
+        .tungsten { background: linear-gradient(135deg, #444, #222); }
+        .boron { background: linear-gradient(135deg, #9c8870, #6d5c48); }
+.carbon { background: linear-gradient(135deg, #ccc, #999); }
+        .uranium { 
+  background: linear-gradient(135deg, #2a2a2a, #101010); 
+  border-color: #ffdd00; 
+}
+
+.uranium.active {
+  background: #ffdd00 !important; 
+  box-shadow: 0 0 25px #ffdd00;
+  border-color: #ffaa00;
+}
+
+        .gm-tube {
+            width: 22px;
+            height: 140px;
+            background: linear-gradient(#b8b8b8, #888, #b8b8b8);
+            border-radius: 11px;
+            border: 1px solid #666;
+            box-shadow: inset 0 0 4px #222;
+            position: absolute;
+            cursor: grab;
+            user-select: none;
+            z-index: 8;
+        }
+        .gm-tube:active { cursor: grabbing; }
+
+        .gm-host {
+            width: 110px;
+            height: 70px;
+            background: linear-gradient(#444, #2d2d2d);
+            border: 2px solid #666;
+            border-radius: 6px;
+            position: absolute;
+            cursor: grab;
+            user-select: none;
+            z-index: 8;
+            padding: 6px;
+        }
+        .gm-host:active { cursor: grabbing; }
+
+        .gm-light {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #222;
+            border: 1px solid #555;
+            position: absolute;
+            top: 8px;
+            right: 8px;
+            transition: background 0.08s;
+        }
+        .gm-display {
+            background: #111;
+            border: 1px solid #444;
+            color: #0f0;
+            font-family: Consolas, monospace;
+            font-size: 18px;
+            padding: 4px 6px;
+            width: 90px;
+            text-align: right;
+            position: absolute;
+            bottom: 8px;
+            left: 8px;
+        }
+
+        .footer-tip {
+            position: fixed;
+            bottom: 12px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(30,30,30,0.7);
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-size: 12px;
+            z-index: 20;
+        }
+
+
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+
+    <div class="source" id="source"></div>
+    <div class="shield lead" id="lead">Pb</div>
+    <div class="shield tungsten" id="tungsten">W</div>
+    <div class="shield paper" id="paper">纸</div>
+    <div class="shield wood" id="wood">木</div>
+    <div class="shield plastic" id="plastic">塑</div>
+    <div class="shield iron" id="iron">Fe</div>
+    <div class="shield boron" id="boron">B</div>
+    <div class="be-block" id="beBlock">Be</div>
+    <div class="shield uranium" id="uranium">U</div>
+<div class="shield carbon" id="carbon">碳</div>
+
+    <div class="gm-tube" id="gmTube"></div>
+    <div class="gm-host" id="gmHost">
+        <div class="gm-light" id="gmLight"></div>
+        <div class="gm-display" id="gmDisplay">0 CPM</div>
+    </div>
+
+    <div class="control-panel">
+
+<button id="togglePanel" style="width:100%;margin-bottom:10px;">◀</button>
+
+    <div class="ctrl-group">
+        <label>🔊 盖格计数器声音</label>
+        <button id="soundBtn">开启声音</button>
+    </div>
+
+        <div class="ctrl-group">
+            <label>🔘 发射模式（互斥）</label>
+            <div class="radio-row">
+                <div class="radio-item">
+                    <input type="radio" name="mode" id="modeNuclide" checked>
+                    <label for="modeNuclide">核素模式</label>
+                </div>
+                <div class="radio-item">
+                    <input type="radio" name="mode" id="modeSingle">
+                    <label for="modeSingle">单射线模式</label>
+                </div>
+            </div>
+        </div>
+
+        <div class="ctrl-group" id="nuclideBox">
+            <label>☢️ 选择放射性核素（共50种）</label>
+<select id="nuclideSel" size="8">
+    <option value="h3">氚 H-3 | 极软β</option>
+    <option value="c14">碳-14 C-14 | 软β</option>
+    <option value="p32">磷-32 P-32 | 高能β</option>
+    <option value="cr51">铬-51 Cr-51 | X射线</option>
+    <option value="fe55">铁-55 Fe-55 | 纯X射线</option>
+    <option value="co57">钴-57 Co-57 | γ+X</option>
+    <option value="co60">钴-60 Co-60 | 强γ</option>
+    <option value="ni63">镍-63 Ni-63 | 软β</option>
+    <option value="cu64">铜-64 Cu-64 | β+γ</option>
+    <option value="zn65">锌-65 Zn-65 | β+γ</option>
+    <option value="ga67">镓-67 Ga-67 | γ</option>
+    <option value="ge68">锗-68 Ge-68 | 电子俘获</option>
+    <option value="se75">硒-75 Se-75 | γ</option>
+    <option value="kr85">氪-85 Kr-85 | β+弱γ</option>
+    <option value="sr89">锶-89 Sr-89 | β</option>
+    <option value="sr90">锶-90 Sr-90 | 主β</option>
+    <option value="y90">钇-90 Y-90 | 高能β</option>
+    <option value="zr95">锆-95 Zr-95 | β+γ</option>
+    <option value="tc99m">锝-99m Tc-99m | 纯γ</option>
+    <option value="ru103">钌-103 Ru-103 | β+γ</option>
+    <option value="pd103">钯-103 Pd-103 | 纯X射线</option>
+    <option value="ag108m">银-108m Ag-108m | γ</option>
+    <option value="cd109">镉-109 Cd-109 | 纯X射线</option>
+    <option value="in111">铟-111 In-111 | γ</option>
+    <option value="sn113">锡-113 Sn-113 | γ</option>
+    <option value="sb124">锑-124 Sb-124 | β+γ</option>
+    <option value="i123">碘-123 I-123 | γ</option>
+    <option value="i125">碘-125 I-125 | 低能γ</option>
+    <option value="i131">碘-131 I-131 | β+强γ</option>
+    <option value="cs134">铯-134 Cs-134 | β+γ</option>
+    <option value="cs137">铯-137 Cs-137 | β+γ</option>
+    <option value="ba133">钡-133 Ba-133 | X+γ</option>
+    <option value="la140">镧-140 La-140 | β+γ</option>
+    <option value="ce141">铈-141 Ce-141 | β</option>
+    <option value="nd147">钕-147 Nd-147 | β</option>
+    <option value="pm147">钷-147 Pm-147 | β</option>
+    <option value="sm153">钐-153 Sm-153 | β+γ</option>
+    <option value="eu152">铕-152 Eu-152 | γ</option>
+    <option value="gd153">钆-153 Gd-153 | X+γ</option>
+    <option value="tb160">铽-160 Tb-160 | β+γ</option>
+    <option value="lu177">镥-177 Lu-177 | β+γ</option>
+    <option value="hf181">铪-181 Hf-181 | γ</option>
+    <option value="ta182">钽-182 Ta-182 | β+γ</option>
+    <option value="ir192">铱-192 Ir-192 | 主γ</option>
+    <option value="au198">金-198 Au-198 | β+γ</option>
+    <option value="tl201">铊-201 Tl-201 | γ</option>
+    <option value="po210">钋-210 Po-210 | 强α</option>
+    <option value="ra226">镭-226 Ra-226 | α+γ</option>
+    <option value="ac227">锕-227 Ac-227 | α</option>
+    <option value="th232">钍-232 Th-232 | 主α</option>
+    <option value="u235">铀-235 U-235 | α+中子</option>
+    <option value="u238">铀-238 U-238 | 主α</option>
+    <option value="np237">镎-237 Np-237 | α</option>
+    <option value="pu238">钚-238 Pu-238 | 强α</option>
+    <option value="pu239">钚-239 Pu-239 | 主α</option>
+    <option value="pu240">钚-240 Pu-240 | α</option>
+    <option value="pu241">钚-241 Pu-241 | β</option>
+    <option value="am241">镅-241 Am-241 | α+γ+X</option>
+    <option value="cm242">锔-242 Cm-242 | α</option>
+    <option value="cm244">锔-244 Cm-244 | α</option>
+    <option value="cf252">锎-252 Cf-252 | α+中子</option>
+</select>
+        </div>
+
+<div class="ctrl-group" id="singleRayBox" style="display:none;">
+    <label>⚡ 单独选择射线类型</label>
+    <button id="allRayBtn" style="margin-bottom:8px;">⚡ 全能源发射</button>
+    <select id="singleRaySel">
+        <option value="alpha">α 射线(红)</option>
+        <option value="beta">β 射线(黄)</option>
+        <option value="gamma">γ 射线(蓝)</option>
+        <option value="neutron">中子(紫)</option>
+        <option value="xray">X射线(青)</option>
+    </select>
+
+    <label style="margin-top:10px;">💥 射线能量：<span id="energyVal">2.50 MeV</span></label>
+    <input type="range" id="energySlider" min="0" max="100000" value="250">
+    <button id="unitBtn">切换单位 (MeV / keV)</button>
+    <div class="tip-text">范围：0 ~ 1000.00 MeV</div>
+</div>
+
+        <div class="ctrl-group">
+            <label>📶 放射源活度：<span id="activityVal">中等</span></label>
+            <input type="range" id="activitySlider" min="1" max="1000" value="3">
+            <div class="tip-text">1=极低  5=极高 5-1000=超高</div>
+        </div>
+
+        <div class="ctrl-group">
+            <label>🛡️ 铅板厚度：<span id="thickVal">30 px</span></label>
+            <input type="range" id="thickSlider" min="10" max="500" value="30">
+            <div class="tip-text">厚度越大，屏蔽效果越强</div>
+        </div>
+
+        <div class="ctrl-group">
+            <label>🛡️ 钨板厚度：<span id="tungstenThickVal">30 px</span></label>
+            <input type="range" id="tungstenThickSlider" min="10" max="500" value="30">
+            <div class="tip-text">高密度，γ/X射线屏蔽优于铅</div>
+        </div>
+
+        <div class="ctrl-group">
+            <label>🛡️ 铁板厚度：<span id="ironThickVal">30 px</span></label>
+            <input type="range" id="ironThickSlider" min="10" max="500" value="30">
+            <div class="tip-text">中子可活化铁生成Fe-59</div>
+        </div>
+
+        <div class="ctrl-group">
+            <label>🛡️ 铍块厚度：<span id="beThickVal">80 px</span></label>
+            <input type="range" id="beThickSlider" min="20" max="240" value="80">
+            <div class="tip-text">α粒子轰击产生中子</div>
+        </div>
+        <div class="ctrl-group">
+    <label>🛡️ 硼块厚度：<span id="boronThickVal">30 px</span></label>
+    <input type="range" id="boronThickSlider" min="10" max="500" value="30">
+    <div class="tip-text">吸收中子效果超强</div>
+</div>
+
+    </div>
+
+    <div class="footer-tip"></div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const source = document.getElementById('source');
+        const lead = document.getElementById('lead');
+        const tungsten = document.getElementById('tungsten');
+        const beBlock = document.getElementById('beBlock');
+        const paper = document.getElementById('paper');
+        const wood = document.getElementById('wood');
+        const plastic = document.getElementById('plastic');
+        const iron = document.getElementById('iron');
+        const boron = document.getElementById('boron');
+const uranium = document.getElementById('uranium');
+let uraniumX = innerWidth * 0.45, uraniumY = innerHeight / 2;
+let dragUranium = false, uraniumOffX = 0, uraniumOffY = 0;
+let carbonX = innerWidth * 0.80, carbonY = innerHeight / 2;
+let dragCarbon = false, carbonOffX = 0, carbonOffY = 0;
+        const gmTube = document.getElementById('gmTube');
+        const gmHost = document.getElementById('gmHost');
+        const gmLight = document.getElementById('gmLight');
+        const gmDisplay = document.getElementById('gmDisplay');
+
+        const modeNuclide = document.getElementById('modeNuclide');
+        const modeSingle = document.getElementById('modeSingle');
+        const nuclideBox = document.getElementById('nuclideBox');
+        const singleRayBox = document.getElementById('singleRayBox');
+        const nuclideSel = document.getElementById('nuclideSel');
+        const singleRaySel = document.getElementById('singleRaySel');
+        const activitySlider = document.getElementById('activitySlider');
+        const activityVal = document.getElementById('activityVal');
+        const thickSlider = document.getElementById('thickSlider');
+        const thickVal = document.getElementById('thickVal');
+        const tungstenThickSlider = document.getElementById('tungstenThickSlider');
+        const tungstenThickVal = document.getElementById('tungstenThickVal');
+        const energySlider = document.getElementById('energySlider');
+        const energyVal = document.getElementById('energyVal');
+        const unitBtn = document.getElementById('unitBtn');
+
+        const ironThickSlider = document.getElementById('ironThickSlider');
+        const ironThickVal = document.getElementById('ironThickVal');
+        const beThickSlider = document.getElementById('beThickSlider');
+        const beThickVal = document.getElementById('beThickVal');
+
+        function resize() {
+            canvas.width = innerWidth;
+            canvas.height = innerHeight;
+        }
+        resize();
+        window.addEventListener('resize', resize);
+
+const TYPE_ALPHA = 0;
+const TYPE_BETA  = 1;
+const TYPE_GAMMA = 2;
+const TYPE_NEUTRON = 3;
+const TYPE_XRAY = 4;
+const COLORS = ['#ff3333', '#ffcc00', '#4488ff', '#aa44ff', '#33ffff'];
+const DETECT_EFF = [0.02, 0.95, 0.75, 0.10, 0.80];
+
+let isAllRayMode = false; // 全能源开关
+
+const nuclideConfig = {
+    h3:      [0.00, 1.00, 0.00, 0.00, 0.00], // 极软β
+    c14:     [0.00, 1.00, 0.00, 0.00, 0.00], // 软β
+    p32:     [0.00, 1.00, 0.00, 0.00, 0.00], // 高能β
+    cr51:    [0.00, 0.00, 0.00, 0.00, 1.00], // X射线
+    fe55:    [0.00, 0.00, 0.00, 0.00, 1.00], // 纯X射线
+    co57:    [0.00, 0.00, 0.80, 0.00, 0.20], // γ+X
+    co60:    [0.00, 0.00, 1.00, 0.00, 0.00], // 强γ
+    ni63:    [0.00, 1.00, 0.00, 0.00, 0.00], // 软β
+    cu64:    [0.00, 0.60, 0.40, 0.00, 0.00], // β+γ
+    zn65:    [0.00, 0.40, 0.60, 0.00, 0.00], // β+γ
+    ga67:    [0.00, 0.00, 1.00, 0.00, 0.00], // γ
+    ge68:    [0.00, 0.00, 0.00, 0.00, 1.00], // 电子俘获(特征X射线)
+    se75:    [0.00, 0.00, 1.00, 0.00, 0.00], // γ
+    kr85:    [0.00, 0.85, 0.15, 0.00, 0.00], // β+弱γ
+    sr89:    [0.00, 1.00, 0.00, 0.00, 0.00], // β
+    sr90:    [0.00, 0.95, 0.05, 0.00, 0.00], // 主β
+    y90:     [0.00, 1.00, 0.00, 0.00, 0.00], // 高能β
+    zr95:    [0.00, 0.70, 0.30, 0.00, 0.00], // β+γ
+    tc99m:   [0.00, 0.00, 1.00, 0.00, 0.00], // 纯γ
+    ru103:   [0.00, 0.70, 0.30, 0.00, 0.00], // β+γ
+    pd103:   [0.00, 0.00, 0.00, 0.00, 1.00], // 纯X射线
+    ag108m:  [0.00, 0.00, 1.00, 0.00, 0.00], // γ
+    cd109:   [0.00, 0.00, 0.00, 0.00, 1.00], // 纯X射线
+    in111:   [0.00, 0.00, 1.00, 0.00, 0.00], // γ
+    sn113:   [0.00, 0.00, 1.00, 0.00, 0.00], // γ
+    sb124:   [0.00, 0.70, 0.30, 0.00, 0.00], // β+γ
+    i123:    [0.00, 0.00, 1.00, 0.00, 0.00], // γ
+    i125:    [0.00, 0.00, 1.00, 0.00, 0.00], // 低能γ
+    i131:    [0.00, 0.70, 0.30, 0.00, 0.00], // β+强γ
+    cs134:   [0.00, 0.60, 0.40, 0.00, 0.00], // β+γ
+    cs137:   [0.00, 0.60, 0.40, 0.00, 0.00], // β+γ
+    ba133:   [0.00, 0.00, 0.30, 0.00, 0.70], // X+γ
+    la140:   [0.00, 0.60, 0.40, 0.00, 0.00], // β+γ
+    ce141:   [0.00, 1.00, 0.00, 0.00, 0.00], // β
+    nd147:   [0.00, 1.00, 0.00, 0.00, 0.00], // β
+    pm147:   [0.00, 1.00, 0.00, 0.00, 0.00], // β
+    sm153:   [0.00, 0.80, 0.20, 0.00, 0.00], // β+γ
+    eu152:   [0.00, 0.00, 1.00, 0.00, 0.00], // γ
+    gd153:   [0.00, 0.00, 0.40, 0.00, 0.60], // X+γ
+    tb160:   [0.00, 0.70, 0.30, 0.00, 0.00], // β+γ
+    lu177:   [0.00, 0.80, 0.20, 0.00, 0.00], // β+γ
+    hf181:   [0.00, 0.00, 1.00, 0.00, 0.00], // γ
+    ta182:   [0.00, 0.60, 0.40, 0.00, 0.00], // β+γ
+    ir192:   [0.00, 0.00, 1.00, 0.00, 0.00], // 主γ
+    au198:   [0.00, 0.70, 0.30, 0.00, 0.00], // β+γ
+    tl201:   [0.00, 0.00, 1.00, 0.00, 0.00], // γ
+    po210:   [0.99, 0.00, 0.01, 0.00, 0.00], // 强α
+    ra226:   [0.80, 0.00, 0.20, 0.00, 0.00], // α+γ
+    ac227:   [0.90, 0.00, 0.10, 0.00, 0.00], // α
+    th232:   [0.97, 0.00, 0.03, 0.00, 0.00], // 主α
+    u235:    [0.90, 0.00, 0.00, 0.10, 0.00], // α+中子
+    u238:    [0.98, 0.00, 0.02, 0.00, 0.00], // 主α
+    np237:   [0.95, 0.00, 0.05, 0.00, 0.00], // α
+    pu238:   [0.99, 0.00, 0.01, 0.00, 0.00], // 强α
+    pu239:   [0.96, 0.00, 0.04, 0.00, 0.00], // 主α
+    pu240:   [0.97, 0.00, 0.03, 0.00, 0.00], // α
+    pu241:   [0.00, 1.00, 0.00, 0.00, 0.00], // β
+    am241:   [0.95, 0.00, 0.04, 0.00, 0.01], // α+γ+X
+    cm242:   [0.99, 0.00, 0.01, 0.00, 0.00], // α
+    cm244:   [0.98, 0.00, 0.02, 0.00, 0.00], // α
+    cf252:   [0.60, 0.00, 0.10, 0.30, 0.00], // α+中子
+};
+        let useNuclideMode = true;
+        let currentNuclide = "am241";
+        let currentSingleRay = TYPE_ALPHA;
+        let leadThickness = 30;
+        let tungstenThickness = 30;
+        let ironThickness = 30;
+        let beThickness = 80;
+        let boronThickness = 30;
+        let activityLevel = 3;
+        let rayEnergy = 2.5;
+        let isUnitMeV = true;
+        const MeV_TO_KEV = 1000;
+        const XRAY_PROB = 0.35;
+        const BE_REACT_PROB = 0.6;
+
+        let ironActivated = false;
+        const FE59_HALF_LIFE = 60000;
+        let ironDecayTimer = null;
+
+const U_NATURAL_EMIT_RATE = 20; 
+
+let uraniumActivated = false;
+const U_HALF_LIFE = 50000; // 50秒作为“余辉半衰期”，你可以改成 30000=30秒
+let uraniumDecayTimer = null;
+
+let fissionIntensity = 0; // 0~1，当前反应强度（1=满功率）
+// 每帧强度衰减系数，越小降得越慢
+const INTENSITY_DECAY = 0.992;
+
+        const SRC_W = 120, SRC_H = 120;
+        const SHIELD_BASE_H = 220;
+        const GM_TUBE_W = 22, GM_TUBE_H = 140;
+        const GM_HOST_W = 110, GM_HOST_H = 70;
+
+        let srcX = innerWidth * 0.12, srcY = innerHeight / 2;
+        let dragSrc = false, srcOffX = 0, srcOffY = 0;
+
+        let leadX = innerWidth * 0.24, leadY = innerHeight / 2;
+        let dragLead = false, leadOffX = 0, leadOffY = 0;
+
+        let tungstenX = innerWidth * 0.32, tungstenY = innerHeight / 2;
+        let dragTungsten = false, tungstenOffX = 0, tungstenOffY = 0;
+
+        let paperX = innerWidth * 0.40, paperY = innerHeight / 2;
+        let dragPaper = false, paperOffX = 0, paperOffY = 0;
+
+        let woodX = innerWidth * 0.48, woodY = innerHeight / 2;
+        let dragWood = false, woodOffX = 0, woodOffY = 0;
+
+        let plasticX = innerWidth * 0.56, plasticY = innerHeight / 2;
+        let dragPlastic = false, plasticOffX = 0, plasticOffY = 0;
+
+        let ironX = innerWidth * 0.64, ironY = innerHeight / 2;
+        let dragIron = false, ironOffX = 0, ironOffY = 0;
+
+        let boronX = innerWidth * 0.72, boronY = innerHeight / 2;
+        let dragBoron = false, boronOffX = 0, boronOffY = 0;
+
+        let beX = innerWidth * 0.18, beY = innerHeight / 2;
+        let dragBe = false, beOffX = 0, beOffY = 0;
+
+        let gmTubeX = innerWidth * 0.80, gmTubeY = innerHeight * 0.25;
+        let dragGmTube = false, gmTubeOffX = 0, gmTubeOffY = 0;
+
+        let gmHostX = innerWidth * 0.80, gmHostY = innerHeight * 0.70;
+        let dragGmHost = false, gmHostOffX = 0, gmHostOffY = 0;
+
+        let pulseCount = 0;
+        const MAX_CPM = 99999;
+        let particles = [];
+
+        function initElement() {
+            source.style.left = srcX + 'px';
+            source.style.top = srcY + 'px';
+
+            lead.style.left = leadX + 'px';
+            lead.style.top = leadY + 'px';
+            lead.style.width = leadThickness + 'px';
+            lead.style.height = SHIELD_BASE_H + 'px';
+
+            tungsten.style.left = tungstenX + 'px';
+            tungsten.style.top = tungstenY + 'px';
+            tungsten.style.width = tungstenThickness + 'px';
+            tungsten.style.height = SHIELD_BASE_H + 'px';
+
+            paper.style.left = paperX + 'px';
+            paper.style.top = paperY + 'px';
+            wood.style.left = woodX + 'px';
+            wood.style.top = woodY + 'px';
+            plastic.style.left = plasticX + 'px';
+            plastic.style.top = plasticY + 'px';
+
+            iron.style.left = ironX + 'px';
+            iron.style.top = ironY + 'px';
+            iron.style.width = ironThickness + 'px';
+            iron.style.height = SHIELD_BASE_H + 'px';
+
+            boron.style.left = boronX + 'px';
+            boron.style.top = boronY + 'px';
+boron.style.width = boronThickness + 'px'; 
+boron.style.height = SHIELD_BASE_H + 'px';
+
+    uranium.style.left = uraniumX + 'px';
+    uranium.style.top = uraniumY + 'px';
+    uranium.style.width = 30 + 'px';
+    uranium.style.height = 220 + 'px';
+
+carbon.style.left = carbonX + 'px';
+carbon.style.top = carbonY + 'px';
+carbon.style.width = 30 + 'px';
+carbon.style.height = SHIELD_BASE_H + 'px';
+
+            beBlock.style.left = beX + 'px';
+            beBlock.style.top = beY + 'px';
+            beBlock.style.width = beThickness + 'px';
+            beBlock.style.height = beThickness + 'px';
+
+            gmTube.style.left = gmTubeX + 'px';
+            gmTube.style.top = gmTubeY + 'px';
+            gmHost.style.left = gmHostX + 'px';
+            gmHost.style.top = gmHostY + 'px';
+        }
+        initElement();
+
+        function activateIron() {
+            if (ironActivated) return;
+            ironActivated = true;
+            iron.classList.add('active');
+            ironDecayTimer = setTimeout(() => {
+                ironActivated = false;
+                iron.classList.remove('active');
+                ironDecayTimer = null;
+            }, FE59_HALF_LIFE);
+        }
+
+        function fe59DecayEmit() {
+            if (!ironActivated) return;
+            const cx = ironX + ironThickness / 2;
+            const cy = ironY + SHIELD_BASE_H / 2;
+            const ang1 = Math.random() * Math.PI * 2;
+            const ang2 = Math.random() * Math.PI * 2;
+            particles.push(new Particle(TYPE_BETA, 2.2, cx, cy, ang1));
+            particles.push(new Particle(TYPE_GAMMA, 1.1, cx, cy, ang2));
+        }
+
+        class Particle {
+            constructor(type, energy, x, y, ang) {
+                this.x = x;
+                this.y = y;
+                this.type = type;
+                this.energy = energy;
+                this.ang = ang;
+                const eFactor = energy / 10.0;
+
+                let baseSpeed, baseLife;
+                switch(this.type){
+                    case TYPE_ALPHA:    baseSpeed = 1.1; baseLife = 60; break;
+                    case TYPE_BETA:     baseSpeed = 3.4; baseLife = 100; break;
+                    case TYPE_GAMMA:    baseSpeed = 7.7; baseLife = 160; break;
+                    case TYPE_NEUTRON:  baseSpeed = 10.7; baseLife = 300; break;
+                    case TYPE_XRAY:     baseSpeed = 4.2; baseLife = 150; break;
+                }
+                this.speed = (baseSpeed + Math.random() * 0.8) * (1 + eFactor * 0.8);
+                this.life = Math.floor(baseLife * (1 + eFactor * 0.7));
+                this.maxLife = this.life;
+                this.vx = Math.cos(ang) * this.speed;
+                this.vy = Math.sin(ang) * this.speed;
+                this.color = COLORS[this.type];
+this.pulsed = false;
+this.hitBe = this.hitLead = this.hitTungsten = this.hitPaper = this.hitWood = this.hitPlastic = this.hitIron = this.hitBoron = this.hitUranium = false;
+this.hitCarbon = false;
+            }
+
+            update(particleList) {
+
+                const eFactor = this.energy / 10.0;
+
+if(!this.hitPaper && this.x > paperX && this.x < paperX+30 && this.y > paperY && this.y < paperY+SHIELD_BASE_H){
+    this.hitPaper = true;
+    this.life -= this.type === TYPE_ALPHA ? 50 : 5;
+}
+if(!this.hitWood && this.x > woodX && this.x < woodX+30 && this.y > woodY && this.y < woodY+SHIELD_BASE_H){
+    this.hitWood = true;
+    if(this.type === TYPE_ALPHA) this.life -= 60;
+    else if(this.type === TYPE_BETA) this.life -= 40;
+    else this.life -= 8;
+}
+if(!this.hitPlastic && this.x > plasticX && this.x < plasticX+30 && this.y > plasticY && this.y < plasticY+SHIELD_BASE_H){
+    this.hitPlastic = true;
+    if(this.type === TYPE_BETA) this.life -= 50;
+    else if(this.type === TYPE_ALPHA) this.life -= 60;
+    else this.life -= 6;
+}
+
+// ==================== 碳块：真正中子慢化（速度立刻变慢）====================
+if(!this.hitCarbon && this.x > carbonX && this.x < carbonX+30 && this.y > carbonY && this.y < carbonY+SHIELD_BASE_H){
+    this.hitCarbon = true;
+    if (this.type === TYPE_NEUTRON) {
+        // 真正减速：同时修改 speed + 方向速度
+        this.speed = 3.5
+        this.vx = Math.cos(this.ang) * this.speed;
+        this.vy = Math.sin(this.ang) * this.speed;
+        this.life -= 5;
+    }
+}
+
+// ==================== 硼：中子吸收（厚度 0~500px → 吸收 0%~100%）====================
+if(!this.hitBoron && this.x > boronX && this.x < boronX + boronThickness && this.y > boronY && this.y < boronY + SHIELD_BASE_H){
+    this.hitBoron = true;
+
+    // 中子：分 慢中子 / 快中子，吸收系数完全不同
+    if (this.type === TYPE_NEUTRON) {
+        let absorbRate = boronThickness / 500;
+        
+        // ============== 真实物理 ==============
+        // 慢中子 (速度 ≤ 4)：吸收极强
+        // 快中子 (速度 > 4)：吸收极弱
+        // ======================================
+        if (this.speed <= 4.0) {
+            // 慢中子：95% 吸收
+            if (Math.random() < absorbRate * 0.95) {
+                this.life = 0;
+            } else {
+                this.speed *= 0.6;
+                this.life -= 20;
+            }
+        } else {
+            // 快中子：0.1% 吸收（几乎不吸收）
+            if (Math.random() < absorbRate * 0.40) {
+                this.life = 0;
+            }
+        }
+    }
+    // α射线：有一定阻挡能力
+    else if(this.type === TYPE_ALPHA){
+        let factorB = boronThickness / 30;
+        this.life -= 20 * factorB;
+    }
+    // β / γ / X射线：硼几乎不屏蔽，轻微衰减即可
+    else {
+        let factorB = boronThickness / 30;
+        switch(this.type){
+            case TYPE_BETA:  this.life -= 5 * factorB; break;
+            case TYPE_GAMMA: this.life -= 3 * factorB; break;
+            case TYPE_XRAY:  this.life -= 4 * factorB; break;
+        }
+    }
+}
+
+// ==================== 铁屏蔽（吸收慢中子，快中子几乎不吸收） ====================
+const irL = ironX, irR = ironX + ironThickness;
+const irT = ironY, irB = ironY + SHIELD_BASE_H;
+if (!this.hitIron && this.x > irL && this.x < irR && this.y > irT && this.y < irB) {
+  this.hitIron = true;
+
+  // 【和铀完全一样的逻辑】
+  if (this.type === TYPE_NEUTRON) {
+    const NEUTRON_SLOW = 4.0;
+    // 慢中子 → 立即吸收
+    if (this.speed <= NEUTRON_SLOW) {
+      activateIron();
+      this.life = 0; // 吸收后消失
+    }
+    // 快中子 → 几乎不吸收，直接穿过
+  }
+
+  const factorFe = ironThickness / 30;
+  switch(this.type){
+    case TYPE_ALPHA: this.life -= (65 * factorFe); break;
+    case TYPE_BETA:  this.life -= (45 * factorFe); break;
+    case TYPE_GAMMA: this.life -= (12 * factorFe); break;
+    case TYPE_XRAY:  this.life -= (40 * factorFe); break;
+    case TYPE_NEUTRON: break;
+  }
+}
+/// ==================== 铀-235 裂变 ====================
+const urL = uraniumX;
+const urR = uraniumX + 30;
+const urT = uraniumY;
+const urB = uraniumY + 220;
+
+const NEUTRON_SLOW = 4.0;
+
+if (!this.hitUranium && this.x > urL && this.x < urR && this.y > urT && this.y < urB) {
+    this.hitUranium = true;
+
+    if (this.type === TYPE_NEUTRON && this.speed <= NEUTRON_SLOW) {
+        // 中子撞击：强度拉满，保持满功率
+        fissionIntensity = 1.0;
+        uraniumActivated = true;
+        uranium.classList.add('active');
+        clearTimeout(uraniumDecayTimer);
+
+        // 即时裂变喷发粒子
+        const n = 2 + Math.floor(Math.random() * 3);
+        for (let i = 0; i < n; i++) {
+            const a = Math.random() * Math.PI * 2;
+            particles.push(new Particle(TYPE_NEUTRON, 10.0, this.x, this.y, a));
+        }
+        particles.push(new Particle(TYPE_GAMMA, 8.0, this.x, this.y, Math.random() * Math.PI * 2));
+        this.life = 0;
+    }
+}
+
+                const lL = leadX, lR = leadX + leadThickness;
+                const lT = leadY, lB = leadY + SHIELD_BASE_H;
+                const inLead = this.x > lL && this.x < lR && this.y > lT && this.y < lB;
+                const thickFactorPb = leadThickness / 30;
+                if(inLead && !this.hitLead) {
+                    this.hitLead = true;
+                    if((this.type === TYPE_BETA || this.type === TYPE_GAMMA) && Math.random() < XRAY_PROB){
+                        const newAng = Math.random() * Math.PI * 2;
+                        particles.push(new Particle(TYPE_XRAY, this.energy * 0.4, this.x, this.y, newAng));
+                    }
+                    switch(this.type){
+                        case TYPE_ALPHA: this.life -= (20 * thickFactorPb) * (1 - eFactor * 0.6); break;
+                        case TYPE_BETA:  this.life -= (15 * thickFactorPb) * (1 - eFactor * 0.5); break;
+                        case TYPE_GAMMA: this.life -= (6 * thickFactorPb) * (1 - eFactor * 0.4); break;
+                        case TYPE_NEUTRON: this.life -= 8 * thickFactorPb; break;
+                        case TYPE_XRAY: this.life -= 7 * thickFactorPb; break;
+                    }
+                }
+                const tL = tungstenX, tR = tungstenX + tungstenThickness;
+                const tT = tungstenY, tB = tungstenY + SHIELD_BASE_H;
+                const inTungsten = this.x > tL && this.x < tR && this.y > tT && this.y < tB;
+                const thickFactorW = tungstenThickness / 30;
+                if(inTungsten && !this.hitTungsten) {
+                    this.hitTungsten = true;
+                    if((this.type === TYPE_BETA || this.type === TYPE_GAMMA) && Math.random() < XRAY_PROB){
+                        const newAng = Math.random() * Math.PI * 2;
+                        particles.push(new Particle(TYPE_XRAY, this.energy * 0.4, this.x, this.y, newAng));
+                    }
+                    switch(this.type){
+                        case TYPE_ALPHA: this.life -= (22 * thickFactorW) * (1 - eFactor * 0.6); break;
+                        case TYPE_BETA:  this.life -= (17 * thickFactorW) * (1 - eFactor * 0.5); break;
+                        case TYPE_GAMMA: this.life -= (8 * thickFactorW) * (1 - eFactor * 0.4); break;
+                        case TYPE_NEUTRON: this.life -= 9 * thickFactorW; break;
+                        case TYPE_XRAY: this.life -= 9 * thickFactorW; break;
+                    }
+                }
+                const bL = beX, bR = beX + beThickness;
+                const bT = beY, bB = beY + beThickness;
+                const inBe = this.x > bL && this.x < bR && this.y > bT && this.y < bB;
+if(inBe && !this.hitBe && this.type === TYPE_ALPHA) {
+    this.hitBe = true;
+    // 单射线模式：启用5.5MeV能量门槛
+    if (!useNuclideMode) {
+        if (this.energy >= 5.5 && Math.random() < BE_REACT_PROB) {
+            const ang1 = Math.random() * Math.PI * 2;
+            const ang2 = Math.random() * Math.PI * 2;
+            particles.push(new Particle(TYPE_NEUTRON, this.energy * 0.6, this.x, this.y, ang1));
+            particles.push(new Particle(TYPE_GAMMA, this.energy * 0.5, this.x, this.y, ang2));
+        }
+    } 
+    // 核素模式：沿用你原本完整逻辑，无门槛
+    else {
+        if(Math.random() < BE_REACT_PROB){
+            const ang1 = Math.random() * Math.PI * 2;
+            const ang2 = Math.random() * Math.PI * 2;
+            particles.push(new Particle(TYPE_NEUTRON, this.energy * 0.6, this.x, this.y, ang1));
+            particles.push(new Particle(TYPE_GAMMA, this.energy * 0.5, this.x, this.y, ang2));
+        }
+    }
+}
+
+// ========== 射线反射/散射逻辑 ==========
+// 通用反弹系数：1=完全镜面反射，0=不反弹
+const reflectRate = 0.6;
+// 随机散射偏移角度（弧度）
+const scatterAngle = Math.PI / 3;
+
+// β射线 反向散射
+if (this.type === TYPE_BETA) {
+    // 碰到高密度屏蔽：铅、钨、铁 触发反射
+    if(this.hitLead || this.hitTungsten || this.hitIron){
+        if(Math.random() < 0.4){ // 40%概率反弹
+            this.vx = -this.vx * reflectRate + (Math.random()-0.5)*scatterAngle*2;
+            this.vy = -this.vy * reflectRate + (Math.random()-0.5)*scatterAngle*2;
+            this.life -= 15; // 反射损失部分能量/寿命
+        }
+    }
+}
+
+// γ、X射线 康普顿散射+反射
+if (this.type === TYPE_GAMMA || this.type === TYPE_XRAY) {
+    // 重金属屏蔽反射效果最强
+    if(this.hitLead || this.hitTungsten){
+        if(Math.random() < 0.5){ // 50%概率散射反弹
+            const newAng = this.ang + (Math.random()-0.5)*scatterAngle;
+            this.ang = newAng;
+            this.vx = Math.cos(newAng) * this.speed * 0.85;
+            this.vy = Math.sin(newAng) * this.speed * 0.85;
+            this.life -= 8;
+        }
+    }
+}
+
+// 中子 轻材料散射（纸、木头、塑料、铍 反弹中子）
+if (this.type === TYPE_NEUTRON) {
+    if(this.hitPaper || this.hitWood || this.hitPlastic || this.hitBe){
+        if(Math.random() < 0.6){ // 60%概率散射
+            const newAng = Math.random() * Math.PI * 2;
+            this.ang = newAng;
+            this.vx = Math.cos(newAng) * this.speed * 0.9;
+            this.vy = Math.sin(newAng) * this.speed * 0.9;
+            this.life -= 5;
+        }
+    }
+}
+// ======================================
+
+                const gL = gmTubeX, gR = gmTubeX + GM_TUBE_W;
+                const gT = gmTubeY, gB = gmTubeY + GM_TUBE_H;
+                if(!this.pulsed && this.x > gL && this.x < gR && this.y > gT && this.y < gB) {
+                    const eff = DETECT_EFF[this.type];
+                    if(Math.random() < eff) {
+                        pulseCount++;
+                        if(pulseCount > MAX_CPM) pulseCount = MAX_CPM;
+                        gmLight.style.background = '#ff2020';
+                        playTick();
+                        setTimeout(()=> gmLight.style.background = '#222', 60);
+                    }
+                    this.pulsed = true;
+                }
+
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life--;
+            }
+
+draw() {
+    const a = this.life / this.maxLife;
+    ctx.globalAlpha = a;
+
+    // ==============================
+    // α 射线：红白交替 2x2 放大版
+    // ==============================
+    if (this.type === TYPE_ALPHA) {
+        const size = 2; // 放大尺寸
+        ctx.fillStyle = "#ff3333";
+        ctx.fillRect(this.x,     this.y,     size, size);
+        ctx.fillRect(this.x+size, this.y+size, size, size);
+
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(this.x+size, this.y,     size, size);
+        ctx.fillRect(this.x,     this.y+size, size, size);
+    }
+
+    // ==============================
+    // β⁻ 射线：放大蓝点 + 减号
+    // ==============================
+    else if (this.type === TYPE_BETA) {
+        const size = 2;
+        ctx.fillStyle = "#4488ff";
+        ctx.fillRect(this.x-size/2, this.y-size/2, size, size);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(this.x-size, this.y, size, 1);
+        ctx.fillRect(this.x+1, this.y, size, 1);
+    }
+
+    // ==============================
+    // γ 射线：放大的极密小波浪
+    // ==============================
+    else if (this.type === TYPE_GAMMA) {
+        ctx.strokeStyle = "#ffff00";
+        ctx.lineWidth = 1.5; // 加粗线条
+        ctx.beginPath();
+        let px = this.x;
+        let py = this.y;
+        ctx.moveTo(px, py);
+        for (let i=0; i<6; i++) {
+            px += 1.5;
+            py = this.y + Math.sin(i*1.8)*1.5;
+            ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+    }
+
+    // ==============================
+    // X 射线：放大且更宽松的波浪
+    // ==============================
+    else if (this.type === TYPE_XRAY) {
+        ctx.strokeStyle = "#33ffff";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        let px = this.x;
+        let py = this.y;
+        ctx.moveTo(px, py);
+        for (let i=0; i<5; i++) {
+            px += 3.5;
+            py = this.y + Math.sin(i*1.0)*2.5;
+            ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+    }
+
+    // ==============================
+    // 中子：放大的红色小圆点
+    // ==============================
+    else if (this.type === TYPE_NEUTRON) {
+        const size = 2;
+        ctx.fillStyle = "#ff2222";
+        ctx.fillRect(this.x-size/2, this.y-size/2, size, size);
+    }
+
+    ctx.globalAlpha = 1;
+}
+        }
+
+function createParticle() {
+    const startX = srcX + SRC_W / 2;
+    const startY = srcY + SRC_H / 2;
+    const ang = Math.random() * Math.PI * 2;
+
+    if(useNuclideMode) {
+        const cfg = nuclideConfig[currentNuclide];
+        const r = Math.random();
+        let sum = 0;
+        
+// α
+if(r < cfg[0]) return new Particle(TYPE_ALPHA, 4.5, startX, startY, ang);
+sum += cfg[0];
+// β
+if(r < sum + cfg[1]) return new Particle(TYPE_BETA, 2.8, startX, startY, ang);
+sum += cfg[1];
+// γ
+if(r < sum + cfg[2]) return new Particle(TYPE_GAMMA, 1.8, startX, startY, ang);
+sum += cfg[2];
+// 中子
+if(r < sum + cfg[3]) return new Particle(TYPE_NEUTRON, 2.0, startX, startY, ang);
+sum += cfg[3];
+// X 射线
+return new Particle(TYPE_XRAY, 1.0, startX, startY, ang);
+    } else {
+        if(isAllRayMode){
+            particles.push(new Particle(TYPE_ALPHA, rayEnergy, startX, startY, ang));
+            particles.push(new Particle(TYPE_BETA, rayEnergy, startX, startY, ang));
+            particles.push(new Particle(TYPE_GAMMA, rayEnergy, startX, startY, ang));
+            particles.push(new Particle(TYPE_XRAY, rayEnergy, startX, startY, ang));
+            particles.push(new Particle(TYPE_NEUTRON, rayEnergy, startX, startY, ang));
+            return null;
+        }
+        return new Particle(currentSingleRay, rayEnergy, startX, startY, ang);
+    }
+}
+        function updateEnergyDisplay(){
+            energyVal.innerText = isUnitMeV ? `${rayEnergy.toFixed(2)} MeV` : `${(rayEnergy * MeV_TO_KEV).toFixed(0)} keV`;
+        }
+        unitBtn.addEventListener('click', ()=>{
+            isUnitMeV = !isUnitMeV;
+            updateEnergyDisplay();
+        });
+
+        modeNuclide.addEventListener('change', () => {
+            useNuclideMode = true;
+            nuclideBox.style.display = 'block';
+            singleRayBox.style.display = 'none';
+        });
+        modeSingle.addEventListener('change', () => {
+            useNuclideMode = false;
+            nuclideBox.style.display = 'none';
+            singleRayBox.style.display = 'block';
+        });
+        nuclideSel.addEventListener('change', e => currentNuclide = e.target.value);
+        singleRaySel.addEventListener('change', e => {
+            const val = e.target.value;
+            switch(val){
+                case 'alpha': currentSingleRay = TYPE_ALPHA; break;
+                case 'beta':  currentSingleRay = TYPE_BETA;  break;
+                case 'gamma': currentSingleRay = TYPE_GAMMA; break;
+                case 'neutron':currentSingleRay = TYPE_NEUTRON;break;
+                case 'xray':  currentSingleRay = TYPE_XRAY;   break;
+            }
+        });
+
+// 全能源按钮事件
+const allRayBtn = document.getElementById('allRayBtn');
+allRayBtn.addEventListener('click', () => {
+    isAllRayMode = !isAllRayMode;
+    allRayBtn.innerText = isAllRayMode ? "⚡ 关闭全能源" : "⚡ 全能源发射";
+});
+
+        activitySlider.addEventListener('input', e => {
+            activityLevel = +e.target.value;
+const txt = ["极低","低","中等","高","极高"];
+if(activityLevel > 5){
+    activityVal.innerText = "超高级";
+} else {
+    activityVal.innerText = txt[activityLevel - 1];
+}
+        });
+
+        thickSlider.addEventListener('input', e => {
+            leadThickness = +e.target.value;
+            thickVal.innerText = leadThickness + ' px';
+            lead.style.width = leadThickness + 'px';
+        });
+
+        tungstenThickSlider.addEventListener('input', e => {
+            tungstenThickness = +e.target.value;
+            tungstenThickVal.innerText = tungstenThickness + ' px';
+            tungsten.style.width = tungstenThickness + 'px';
+        });
+
+        ironThickSlider.addEventListener('input', e => {
+            ironThickness = +e.target.value;
+            ironThickVal.innerText = ironThickness + ' px';
+            iron.style.width = ironThickness + 'px';
+        });
+
+        beThickSlider.addEventListener('input', e => {
+            beThickness = +e.target.value;
+            beThickVal.innerText = beThickness + ' px';
+            beBlock.style.width = beThickness + 'px';
+            beBlock.style.height = beThickness + 'px';
+        });
+
+// 硼块厚度
+boronThickSlider.addEventListener('input', e => {
+    boronThickness = +e.target.value;
+    boronThickVal.innerText = boronThickness + ' px';
+    boron.style.width = boronThickness + 'px';
+});
+
+        energySlider.addEventListener('input', e => {
+            rayEnergy = Number(e.target.value) / 100;
+            updateEnergyDisplay();
+        });
+
+        source.addEventListener('mousedown', e => {
+            dragSrc = true;
+            const rect = source.getBoundingClientRect();
+            srcOffX = e.clientX - rect.left - SRC_W / 2;
+            srcOffY = e.clientY - rect.top - SRC_H / 2;
+        });
+        lead.addEventListener('mousedown', e => {
+            dragLead = true;
+            const rect = lead.getBoundingClientRect();
+            leadOffX = e.clientX - rect.left - leadThickness / 2;
+            leadOffY = e.clientY - rect.top - SHIELD_BASE_H / 2;
+        });
+        tungsten.addEventListener('mousedown', e => {
+            dragTungsten = true;
+            const rect = tungsten.getBoundingClientRect();
+            tungstenOffX = e.clientX - rect.left - tungstenThickness / 2;
+            tungstenOffY = e.clientY - rect.top - SHIELD_BASE_H / 2;
+        });
+        paper.addEventListener('mousedown', e => {
+            dragPaper = true;
+            const rect = paper.getBoundingClientRect();
+            paperOffX = e.clientX - rect.left - 15;
+            paperOffY = e.clientY - rect.top - SHIELD_BASE_H / 2;
+        });
+        wood.addEventListener('mousedown', e => {
+            dragWood = true;
+            const rect = wood.getBoundingClientRect();
+            woodOffX = e.clientX - rect.left - 15;
+            woodOffY = e.clientY - rect.top - SHIELD_BASE_H / 2;
+        });
+        plastic.addEventListener('mousedown', e => {
+            dragPlastic = true;
+            const rect = plastic.getBoundingClientRect();
+            plasticOffX = e.clientX - rect.left - boronThickness / 2;
+            plasticOffY = e.clientY - rect.top - SHIELD_BASE_H / 2;
+        });
+        iron.addEventListener('mousedown', e => {
+            dragIron = true;
+            const rect = iron.getBoundingClientRect();
+            ironOffX = e.clientX - rect.left - ironThickness / 2;
+            ironOffY = e.clientY - rect.top - SHIELD_BASE_H / 2;
+        });
+        boron.addEventListener('mousedown', e => {
+            dragBoron = true;
+            const rect = boron.getBoundingClientRect();
+            boronOffX = e.clientX - rect.left - 15;
+            boronOffY = e.clientY - rect.top - SHIELD_BASE_H / 2;
+        });
+
+carbon.addEventListener('mousedown', e => {
+    dragCarbon = true;
+    const rect = carbon.getBoundingClientRect();
+    carbonOffX = e.clientX - rect.left - 15;
+    carbonOffY = e.clientY - rect.top - SHIELD_BASE_H / 2;
+});
+
+        beBlock.addEventListener('mousedown', e => {
+            dragBe = true;
+            const rect = beBlock.getBoundingClientRect();
+            beOffX = e.clientX - rect.left - beThickness / 2;
+            beOffY = e.clientY - rect.top - beThickness / 2;
+        });
+        gmTube.addEventListener('mousedown', e => {
+            dragGmTube = true;
+            const rect = gmTube.getBoundingClientRect();
+            gmTubeOffX = e.clientX - rect.left - GM_TUBE_W / 2;
+            gmTubeOffY = e.clientY - rect.top - GM_TUBE_H / 2;
+        });
+        gmHost.addEventListener('mousedown', e => {
+            dragGmHost = true;
+            const rect = gmHost.getBoundingClientRect();
+            gmHostOffX = e.clientX - rect.left - GM_HOST_W / 2;
+            gmHostOffY = e.clientY - rect.top - GM_HOST_H / 2;
+        });
+
+         uranium.addEventListener('mousedown', e => {
+         dragUranium = true;
+          const rect = uranium.getBoundingClientRect();
+         uraniumOffX = e.clientX - rect.left - 15;
+         uraniumOffY = e.clientY - rect.top - 110;
+        });
+
+// ===================== 鼠标移动（完整正确版）=====================
+document.addEventListener('mousemove', e => {
+    if (dragSrc) {
+        srcX = e.clientX - srcOffX;
+        srcY = e.clientY - srcOffY;
+        source.style.left = srcX + 'px';
+        source.style.top = srcY + 'px';
+    }
+    if (dragLead) {
+        leadX = e.clientX - leadOffX;
+        leadY = e.clientY - leadOffY;
+        lead.style.left = leadX + 'px';
+        lead.style.top = leadY + 'px';
+    }
+    if (dragTungsten) {
+        tungstenX = e.clientX - tungstenOffX;
+        tungstenY = e.clientY - tungstenOffY;
+        tungsten.style.left = tungstenX + 'px';
+        tungsten.style.top = tungstenY + 'px';
+    }
+    if (dragPaper) {
+        paperX = e.clientX - paperOffX;
+        paperY = e.clientY - paperOffY;
+        paper.style.left = paperX + 'px';
+        paper.style.top = paperY + 'px';
+    }
+    if (dragWood) {
+        woodX = e.clientX - woodOffX;
+        woodY = e.clientY - woodOffY;
+        wood.style.left = woodX + 'px';
+        wood.style.top = woodY + 'px';
+    }
+    if (dragPlastic) {
+        plasticX = e.clientX - plasticOffX;
+        plasticY = e.clientY - plasticOffY;
+        plastic.style.left = plasticX + 'px';
+        plastic.style.top = plasticY + 'px';
+    }
+    if (dragIron) {
+        ironX = e.clientX - ironOffX;
+        ironY = e.clientY - ironOffY;
+        iron.style.left = ironX + 'px';
+        iron.style.top = ironY + 'px';
+    }
+    if (dragBoron) {
+        boronX = e.clientX - boronOffX;
+        boronY = e.clientY - boronOffY;
+        boron.style.left = boronX + 'px';
+        boron.style.top = boronY + 'px';
+    }
+    if (dragBe) {
+        beX = e.clientX - beOffX;
+        beY = e.clientY - beOffY;
+        beBlock.style.left = beX + 'px';
+        beBlock.style.top = beY + 'px';
+    }
+    if (dragGmTube) {
+        gmTubeX = e.clientX - gmTubeOffX;
+        gmTubeY = e.clientY - gmTubeOffY;
+        gmTube.style.left = gmTubeX + 'px';
+        gmTube.style.top = gmTubeY + 'px';
+    }
+    if (dragGmHost) {
+        gmHostX = e.clientX - gmHostOffX;
+        gmHostY = e.clientY - gmHostOffY;
+        gmHost.style.left = gmHostX + 'px';
+        gmHost.style.top = gmHostY + 'px';
+    }
+
+    // ===================== 铀拖动（加在这里！）=====================
+    if (dragUranium) {
+        uraniumX = e.clientX - uraniumOffX;
+        uraniumY = e.clientY - uraniumOffY;
+        uranium.style.left = uraniumX + 'px';
+        uranium.style.top = uraniumY + 'px';
+    }
+if (dragCarbon) {
+    carbonX = e.clientX - carbonOffX;
+    carbonY = e.clientY - carbonOffY;
+    carbon.style.left = carbonX + 'px';
+    carbon.style.top = carbonY + 'px';
+}
+
+});
+
+document.addEventListener('mouseup', () => {
+    dragSrc = dragLead = dragTungsten = dragPaper = dragWood = dragPlastic = dragIron = dragBoron = dragBe = dragGmTube = dragGmHost = dragUranium = dragCarbon = false;
+});
+        document.addEventListener('touchmove', e => {
+            const t = e.touches[0];
+            if (dragSrc) {
+                srcX = t.clientX - srcOffX;
+                srcY = t.clientY - srcOffY;
+                source.style.left = srcX + 'px';
+                source.style.top = srcY + 'px';
+            }
+            if (dragLead) {
+                leadX = t.clientX - leadOffX;
+                leadY = t.clientY - leadOffY;
+                lead.style.left = leadX + 'px';
+                lead.style.top = leadY + 'px';
+            }
+            if (dragTungsten) {
+                tungstenX = t.clientX - tungstenOffX;
+                tungstenY = t.clientY - tungstenOffY;
+                tungsten.style.left = tungstenX + 'px';
+                tungsten.style.top = tungstenY + 'px';
+            }
+            if (dragPaper) {
+                paperX = t.clientX - paperOffX;
+                paperY = t.clientY - paperOffY;
+                paper.style.left = paperX + 'px';
+                paper.style.top = paperY + 'px';
+            }
+            if (dragWood) {
+                woodX = t.clientX - woodOffX;
+                woodY = t.clientY - woodOffY;
+                wood.style.left = woodX + 'px';
+                wood.style.top = woodY + 'px';
+            }
+            if (dragPlastic) {
+                plasticX = t.clientX - plasticOffX;
+                plasticY = t.clientY - plasticOffY;
+                plastic.style.left = plasticX + 'px';
+                plastic.style.top = plasticY + 'px';
+            }
+            if (dragIron) {
+                ironX = t.clientX - ironOffX;
+                ironY = t.clientY - ironOffY;
+                iron.style.left = ironX + 'px';
+                iron.style.top = ironY + 'px';
+            }
+            if (dragBoron) {
+                boronX = t.clientX - boronOffX;
+                boronY = t.clientY - boronOffY;
+                boron.style.left = boronX + 'px';
+                boron.style.top = boronY + 'px';
+            }
+            if (dragBe) {
+                beX = t.clientX - beOffX;
+                beY = t.clientY - beOffY;
+                beBlock.style.left = beX + 'px';
+                beBlock.style.top = beY + 'px';
+            }
+            if (dragGmTube) {
+                gmTubeX = t.clientX - gmTubeOffX;
+                gmTubeY = t.clientY - gmTubeOffY;
+                gmTube.style.left = gmTubeX + 'px';
+                gmTube.style.top = gmTubeY + 'px';
+            }
+            if (dragGmHost) {
+                gmHostX = t.clientX - gmHostOffX;
+                gmHostY = t.clientY - gmHostOffY;
+                gmHost.style.left = gmHostX + 'px';
+                gmHost.style.top = gmHostY + 'px';
+            }
+        });
+        document.addEventListener('touchend', () => {
+            dragSrc = dragLead = dragTungsten = dragPaper = dragWood = dragPlastic = dragIron = dragBoron = dragBe = dragGmTube = dragGmHost = false;
+        });
+
+        setInterval(() => {
+            const base = activityLevel * 15;
+            for(let i=0; i<base; i++) particles.push(createParticle());
+        }, 20);
+
+        setInterval(fe59DecayEmit, 80);
+
+// 全自动辐射单位切换：CPM → CPS → μSv/h → mSv/h → Sv/h
+setInterval(() => {
+    const cpm = pulseCount;
+    const cps = (cpm / 60).toFixed(1);
+    let value, unit, color;
+
+    // 换算系数（模拟真实盖格管灵敏度）
+    const factor = 0.0056; // CPM → μSv/h
+    const uSv = (cpm * factor).toFixed(1);
+    const mSv = (uSv / 1000).toFixed(2);
+    const Sv = (mSv / 1000).toFixed(3);
+
+    // 自动档位
+    if (cpm < 1000) {
+        value = cpm;
+        unit = "CPM";
+        color = "#0f0";
+    } 
+    else if (cpm < 3000) {
+        value = cps;
+        unit = "CPS";
+        color = "#ff0";
+    } 
+    else if (uSv < 1000) {
+        value = uSv;
+        unit = "μSv/h";
+        color = "#fa0";
+    } 
+    else if (mSv < 1) {
+        value = mSv;
+        unit = "mSv/h";
+        color = "#f44";
+    } 
+    else {
+        value = Sv;
+        unit = "Sv/h";
+        color = "#f08";
+    }
+
+    gmDisplay.innerText = value + " " + unit;
+    gmDisplay.style.color = color;
+    pulseCount = 0;
+}, 1000);
+
+function render(){
+    ctx.fillStyle = 'rgba(8,8,8,0.12)';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    // 强制清理所有无效粒子，防止铀内部粒子卡死主进程
+particles = particles.filter(p => {
+  if (!p) return false;
+  if (p.life <= 0) return false;
+  if (p.life > p.maxLife * 2) return false; // 清理异常长寿粒子（铀堵塞元凶）
+  return true;
+});
+// 铀链式反应 持续衰减释放粒子
+if (uraniumActivated) {
+    // 强度逐帧降低
+    fissionIntensity *= INTENSITY_DECAY;
+
+    // 按当前强度持续生成粒子（强度越低，产出越少、能量越低）
+    if (Math.random() < fissionIntensity * 0.22) {
+        const cx = uraniumX + 15;
+        const cy = uraniumY + 110;
+        const ang = Math.random() * Math.PI * 2;
+        let e = 10.0 * fissionIntensity;
+        particles.push(new Particle(TYPE_NEUTRON, e, cx, cy, ang));
+        // 伴随γ射线
+        if (Math.random() < fissionIntensity) {
+            particles.push(new Particle(TYPE_GAMMA, 8.0 * fissionIntensity, cx, cy, Math.random() * Math.PI * 2));
+        }
+    }
+
+    // 强度极低，彻底停堆
+    if (fissionIntensity < 0.01) {
+        uraniumActivated = false;
+        fissionIntensity = 0;
+        uranium.classList.remove('active');
+    }
+}
+    particles.forEach(p => { p.update(particles); p.draw(); });
+    requestAnimationFrame(render);
+}
+
+// 面板展开/收起逻辑
+const panel = document.querySelector('.control-panel');
+const toggleBtn = document.getElementById('togglePanel');
+let panelCollapsed = false;
+
+toggleBtn.addEventListener('click', () => {
+    panelCollapsed = !panelCollapsed;
+    if(panelCollapsed){
+        panel.classList.add('collapsed');
+        toggleBtn.innerText = '▶';
+    }else{
+        panel.classList.remove('collapsed');
+        toggleBtn.innerText = '◀';
+    }
+});
+
+// 盖格声音模块 修复版
+let soundEnabled = false;
+let audioCtx = null;
+const tickDuration = 0.05;
+
+// 初始化音频上下文（点击页面再创建，绕过拦截）
+function initAudio() {
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+
+// 声音按钮逻辑
+const soundBtn = document.getElementById("soundBtn");
+soundBtn.onclick = function() {
+    initAudio(); // 点击按钮时初始化音频
+    soundEnabled = !soundEnabled;
+    this.innerText = soundEnabled ? "关闭声音" : "开启声音";
+    if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+    }
+};
+
+// 发声函数
+function playTick() {
+    if (!soundEnabled || !audioCtx) return;
+
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+
+    osc.type = "square";
+    osc.frequency.value = 800;
+    gain.gain.setValueAtTime(0.2, now);
+    gain.gain.linearRampToValueAtTime(0, now + tickDuration);
+
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    osc.start(now);
+    osc.stop(now + tickDuration);
+}
+
+// 页面任意点击解锁音频（双重保险）
+document.addEventListener('click', initAudio, { once: true });
+        render();
+    </script>
+</body>
+</html>
