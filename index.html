@@ -1794,8 +1794,11 @@ function genMetaLogic() {
 function genOvertime(d) {
   const lv = Math.max(0, Math.min(5, d - 15)); // 15..20
   const kind = R.pick([
-    'gammaNest', 'gammaNest', 'doubleInt', 'triple', 'gaussPoly',
-    'nested', 'divergence', 'divergence', 'divergencePoly', 'divergenceGauss',
+    'gammaNest', 'gammaNest', 'doubleInt', 'nested',
+    'residue', 'residue', 'residue', 'residueZero',
+    'triple', 'tripleExp', 'quadInt', 'polarDouble',
+    'gaussPoly',
+    'divergence', 'divergence', 'divergencePoly', 'divergenceGauss',
     'meta', 'meta'
   ]);
   if (kind === 'meta') return genMetaLogic();
@@ -1862,6 +1865,76 @@ function genOvertime(d) {
       '−(' + num + '√π)/2', '√(π·' + (Math.abs(num) + 2) + ')'], 5);
     return {
       text: '加时·高斯型嵌套\n∫₋∞^∞ (' + polyStr([{ c: a, p: 2 }, { c: b, p: 1 }, { c: c, p: 0 }]) + ') e^(−x²) dx =',
+      options: m.options, correct: m.correct, answer: res
+    };
+  }
+
+  /* ---- 复积分（留数定理） ---- */
+  if (kind === 'residue') {
+    const a = (R.int(0, 1) ? 1 : -1) * R.int(1, 6);
+    const b = R.int(-9, 9);
+    const z0 = R.int(-4, 4);
+    const Rr = Math.abs(z0) + R.int(1, 3);
+    const k = 2 * (a * z0 + b);              // 2πi × Res 的系数
+    const pi = n => n === 0 ? '0' : (n === 1 ? 'πi' : (n === -1 ? '−πi'
+      : (n < 0 ? '−' + Math.abs(n) : n) + 'πi'));
+    const res = pi(k);
+    const m = mcq(res, [pi(k + 2), pi(k * 2), pi(-k), pi(k - 1), '0', pi(k + 4)], 5);
+    const den = z0 === 0 ? 'z' : (z0 > 0 ? '(z − ' + z0 + ')' : '(z + ' + Math.abs(z0) + ')');
+    const num = (a === 1 ? 'z' : (a === -1 ? '−z' : a + 'z')) + (b === 0 ? '' : (b > 0 ? ' + ' + b : ' − ' + Math.abs(b)));
+    return {
+      text: '加时·复积分 · 留数定理\n∮_{|z|=' + Rr + '} (' + num + ') / ' + den + ' dz =',
+      options: m.options, correct: m.correct, answer: res
+    };
+  }
+
+  if (kind === 'residueZero') {
+    // 奇点都在闭曲线外侧 → 由柯西定理，积分为 0
+    const z0 = (R.int(0, 1) ? 1 : -1) * R.int(2, 9);
+    const n = R.int(1, 4);
+    const m = mcq('0', ['2πi', 'πi', '−2πi', '4πi', '2π/' + n, 'πi/' + n], 5);
+    return {
+      text: '加时·复积分 · 柯西定理\n∮_{|z|=1} dz / (z ' +
+        (z0 > 0 ? '− ' + z0 : '+ ' + Math.abs(z0)) + ')^' + n + ' =',
+      options: m.options, correct: m.correct, answer: '0'
+    };
+  }
+
+  /* ---- 三重 / 幂次二重广义积分 ---- */
+  if (kind === 'tripleExp') {
+    const a = R.int(-9, 9), b = R.int(-9, 9), c = R.int(-9, 9);
+    const val = a + b + c;
+    const sgn = n => n < 0 ? '− ' + Math.abs(n) : '' + n;
+    const m = mcq(String(val), [String(val + 2), String(val - 1), String(val * 2), fracStr(val, 2), String(-val)], 5);
+    return {
+      text: '加时·三重广义积分\n∫₀^∞∫₀^∞∫₀^∞ (' + sgn(a) + 'x + ' + sgn(b) + 'y + ' + sgn(c) +
+        ') e^(−x−y−z) dx dy dz =',
+      options: m.options, correct: m.correct, answer: String(val)
+    };
+  }
+
+  if (kind === 'quadInt') {
+    const fact = n => { let r = 1; for (let i = 2; i <= n; i++) r *= i; return r; };
+    const a = R.int(1, 4), b = R.int(1, 4);
+    const val = fact(a) * fact(b);
+    const m = mcq(String(val), [
+      String(fact(a + 1) * fact(b)), String(fact(a) * fact(b + 1)),
+      String(val + a + b), String(val * 2), fracStr(val, 2)
+    ], 5);
+    return {
+      text: '加时·幂次二重广义积分\n∫₀^∞∫₀^∞ x^' + a + ' y^' + b + ' e^(−x−y) dx dy =',
+      options: m.options, correct: m.correct, answer: String(val)
+    };
+  }
+
+  if (kind === 'polarDouble') {
+    const n = R.int(1, 8);
+    const g2 = gcd2(2, n + 1);
+    const nu = 2 / g2, de = (n + 1) / g2;
+    const res = de === 1 ? (nu === 1 ? 'π' : nu + 'π') : (nu === 1 ? 'π/' : '2π/') + de;
+    const m = mcq(res, ['π/' + (n + 1), '2π/' + (n + 2), 'π' + (n + 1), 'π/' + (n + 2), '4π/' + (n + 1), '2π' + (n + 1)], 5);
+    return {
+      text: '加时·极坐标二重积分\n∫₀^{2π}∫₀^{1} r^' + n + ' dr dθ =',
       options: m.options, correct: m.correct, answer: res
     };
   }
@@ -2753,9 +2826,10 @@ const CARDS = {
   peek: { id: 'peek', name: '透 视', desc: '看清桌上纸条难度，下次抽纸自动挑最简单的' },
   skip: { id: 'skip', name: '跳 过', desc: '这题你自己不答（不扣燃烧值），题目交给对方' },
   conf: { id: 'conf', name: '自 信', desc: '下一张纸条难度 −2；30% 超级 −5（加时赛 50%）；削到 0 以下本题作废' },
-  load: { id: 'load', name: '负 载', desc: '对方燃烧值 +3；5% 过载 +10（加时赛 20%）' }
+  load: { id: 'load', name: '负 载', desc: '对方燃烧值 +3；5% 过载 +10（加时赛 20%）' },
+  steal: { id: 'steal', name: '窃 取', desc: '随机抢走对方一张手牌；10% 抢走两张（加时赛 30%）' }
 };
-const CARD_KEYS = ['cool', 'extra', 'double', 'peek', 'skip', 'conf', 'load'];
+const CARD_KEYS = ['cool', 'extra', 'double', 'peek', 'skip', 'conf', 'load', 'steal'];
 
 const G = {
   started: false,
@@ -3025,6 +3099,32 @@ function applyCard(side, cid) {
     toast((overload ? '过载！' : '') + (side === 'p' ? '你' : 'CRT') + ' 使用【负载】：' +
       (side === 'p' ? 'CRT' : '你的大脑') + '燃烧值 +' + gain, side === 'p');
     Sfx.tone(overload ? 180 : 300, 0.18, 'sawtooth', 0.06);
+  } else if (cid === 'steal') {
+    // 窃取：随机抢走对方一张手牌，10%（加时赛 30%）抢两张
+    const from = side === 'p' ? G.crtHand : G.hand;
+    const to = side;          // 抢来的牌进自己的手牌
+    const who = side === 'p' ? '你' : 'CRT';
+    const tgt = side === 'p' ? 'CRT' : '你';
+    if (!from.length) {
+      castBanner(side, cid, '对方手上没有牌');
+      toast(who + ' 使用【窃取】：' + tgt + '手上没有牌，什么也没抢到', side === 'p');
+    } else {
+      const twice = Math.random() < (G.overtime ? 0.30 : 0.10);
+      const n = Math.min(twice ? 2 : 1, from.length);
+      const got = [];
+      for (let i = 0; i < n; i++) {
+        const k = Math.floor(Math.random() * from.length);
+        got.push(from.splice(k, 1)[0]);
+      }
+      let taken = 0;
+      got.forEach(g => { if (addCard(to, g)) taken++; });
+      if (side === 'c') renderHand();
+      const names = got.map(g => CARDS[g].name).join(' · ');
+      castBanner(side, cid, (twice ? '双偷！' : '') + '抢走 ' + taken + ' 张 · ' + names);
+      toast((twice ? '双偷！' : '') + who + ' 使用【窃取】：从' + tgt + '手里抢走【' + names + '】' +
+        (taken < got.length ? '（手牌已满，溢出作废）' : ''), side === 'p');
+      Sfx.tone(twice ? 1320 : 1040, 0.12, 'square', 0.05);
+    }
   }
   Sfx.click();
   updateHUD();
@@ -4024,7 +4124,7 @@ async function drawCardsPhase() {
   screen.card = CARDS[pc];
   screen.crtCard = CARDS[cc];
   screen.crtCardShown = false;
-  screen.subtitle = '双方各从 7 张牌库中随机抽取一张 · 点击手牌即可使用';
+  screen.subtitle = '双方各从 8 张牌库中随机抽取一张 · 点击手牌即可使用';
   updateHUD();
   hint('');
   Sfx.tone(760, 0.1, 'triangle', 0.07);
@@ -4092,6 +4192,13 @@ function crtTurnStrategy() {
         // 负载：直接把对方烧 +3（5% 变 +10），能燒死就必打
         if (G.pBurn + 3 > G.pLimit) s = 999;
         else s = 3 / G.pLimit * 100 * (1 + 1.6 * Math.max(0, pF - 0.4)) + (pF > 0.75 ? 3.5 : 0);
+      } else if (cid === 'steal') {
+        // 窃取：抢玩家手牌＝断他战术 + 给自己加牌，玩家手牌越多越值
+        if (!G.hand.length || G.crtHand.length >= 5) s = 0;
+        else {
+          s = 1.5 + 0.95 * G.hand.length + (pF > 0.75 ? 1.6 : 0);
+          if (G.hand.length >= 3) s += 1.2;
+        }
       }
       if (s > bestScore) { bestScore = s; best = i; }
     });
