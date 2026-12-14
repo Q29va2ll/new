@@ -1159,6 +1159,307 @@ function drawScreen(renderFn, force) {
   renderFn(screenCtx, SCR.w, SCR.h);
   screenTex.needsUpdate = true;
 }
+
+/* ============================================================
+   Part B2 — 迷你 LaTeX 排版引擎（Canvas 2D）
+   支持：\frac \sqrt ^ _ \int \oint \sum 希腊字母 常用符号 + 中英文
+   ============================================================ */
+const TEX_FONT = '"Noto Sans SC","Microsoft YaHei","PingFang SC",sans-serif';
+const TEX_MAP = {
+  pi: 'π', infty: '∞', zeta: 'ζ', Gamma: 'Γ', Delta: 'Δ', alpha: 'α', beta: 'β', gamma: 'γ',
+  delta: 'δ', theta: 'θ', phi: 'φ', varphi: 'φ', omega: 'ω', lambda: 'λ', mu: 'μ', sigma: 'σ',
+  rho: 'ρ', tau: 'τ', epsilon: 'ε', varepsilon: 'ε', eta: 'η',
+  cdot: '·', times: '×', div: '÷', pm: '±', mp: '∓', leq: '≤', geq: '≥', neq: '≠',
+  to: '→', rightarrow: '→', approx: '≈', equiv: '≡', sim: '∽', angle: '∠',
+  triangle: '△', circ: '°', degree: '°', ldots: '…', cdots: '⋯', partial: '∂', nabla: '∇',
+  in: '∈', notin: '∉', subset: '⊂', cup: '∪', cap: '∩', iff: '⇔', mid: '|', vert: '|',
+  because: '∵', therefore: '∴', sum: '∑', prod: '∏', propto: '∝', perp: '⊥', parallel: '∥'
+};
+const TEX_BIG = { int: '∫', iint: '∬', iiint: '∭', oint: '∮', sum: '∑', prod: '∏', lim: 'lim' };
+const TEX_FUNCS = ['sin', 'cos', 'tan', 'cot', 'sec', 'csc', 'ln', 'log', 'exp', 'max', 'min',
+  'sup', 'inf', 'lim', 'det', 'arcsin', 'arccos', 'arctan'];
+
+function texTokens(s) {
+  const out = [];
+  let i = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (c === '\\') {
+      let j = i + 1, name = '';
+      if (/[a-zA-Z]/.test(s[j] || '')) {
+        while (j < s.length && /[a-zA-Z]/.test(s[j])) name += s[j++];
+      } else { name = s[j] || ''; j++; }
+      out.push({ k: 'cmd', v: name });
+      i = j;
+    } else if (c === '{') { out.push({ k: 'grpOpen' }); i++; }
+    else if (c === '}') { out.push({ k: 'grpClose' }); i++; }
+    else if (c === '^') { out.push({ k: 'sup' }); i++; }
+    else if (c === '_') { out.push({ k: 'sub' }); i++; }
+    else if (c === '\u00a0') { out.push({ k: 'ch', v: ' ' }); i++; }
+    else { out.push({ k: 'ch', v: c }); i++; }
+  }
+  return out;
+}
+
+function texCmdNode(tk, st, name) {
+  if (name === 'frac' || name === 'dfrac' || name === 'tfrac') {
+    const a = texArg(tk, st), b = texArg(tk, st);
+    return { t: 'frac', a: a, b: b };
+  }
+  if (name === 'sqrt') return { t: 'sqrt', a: texArg(tk, st) };
+  if (TEX_BIG[name]) return { t: 'big', v: TEX_BIG[name], k: name };
+  if (name === 'left' || name === 'right' || name === 'bigl' || name === 'bigr' || name === 'displaystyle') return null;
+  if (name === 'text' || name === 'mathrm' || name === 'operatorname' || name === 'mathbf') return texArg(tk, st);
+  if (name === ',' || name === ';' || name === ':' || name === ' ' || name === 'quad' || name === 'qquad') {
+    return { t: 'txt', s: name === 'quad' || name === 'qquad' ? '  ' : ' ' };
+  }
+  if (name === '!' || name === 'limits' || name === 'nolimits') return null;
+  if (TEX_MAP[name]) return { t: 'txt', s: TEX_MAP[name] };
+  if (TEX_FUNCS.indexOf(name) >= 0) return { t: 'txt', s: name };
+  return { t: 'txt', s: name };
+}
+
+function texArg(tk, st) {
+  if (st.i >= tk.length) return { t: 'txt', s: '' };
+  const t = tk[st.i];
+  if (t.k === 'grpOpen') { st.i++; return { t: 'seq', items: texList(tk, st) }; }
+  if (t.k === 'ch') { st.i++; return { t: 'txt', s: t.v }; }
+  if (t.k === 'cmd') { st.i++; return texCmdNode(tk, st, t.v) || { t: 'txt', s: '' }; }
+  st.i++;
+  return { t: 'txt', s: '' };
+}
+
+function texList(tk, st) {
+  const items = [];
+  while (st.i < tk.length) {
+    const t = tk[st.i];
+    if (t.k === 'grpClose') { st.i++; break; }
+    if (t.k === 'sup' || t.k === 'sub') { st.i++; continue; }
+    let node = null;
+    if (t.k === 'grpOpen') { st.i++; node = { t: 'seq', items: texList(tk, st) }; }
+    else if (t.k === 'cmd') { st.i++; node = texCmdNode(tk, st, t.v); }
+    else { st.i++; node = { t: 'txt', s: t.v }; }
+    if (!node) continue;
+    let sup = null, sub = null;
+    while (st.i < tk.length && (tk[st.i].k === 'sup' || tk[st.i].k === 'sub')) {
+      const which = tk[st.i].k;
+      st.i++;
+      const arg = texArg(tk, st);
+      if (which === 'sup') sup = arg; else sub = arg;
+    }
+    items.push({ base: node, sup: sup, sub: sub });
+  }
+  return items;
+}
+
+function texParse(src) {
+  const tk = texTokens(String(src));
+  return { t: 'seq', items: texList(tk, { i: 0 }) };
+}
+
+/* --- 盒子：{w,h,d,draw(ctx,x,baseline)} --- */
+function texTxtBox(ctx, s, size, color) {
+  if (!s) return { w: 0, h: size * 0.7, d: size * 0.22, draw: function () { } };
+  ctx.save();
+  ctx.font = '500 ' + size + 'px ' + TEX_FONT;
+  const w = ctx.measureText(s).width;
+  ctx.restore();
+  return {
+    w: w, h: size * 0.72, d: size * 0.24,
+    draw: function (c, x, b) {
+      c.save();
+      c.font = '500 ' + size + 'px ' + TEX_FONT;
+      c.fillStyle = color;
+      c.textAlign = 'left';
+      c.textBaseline = 'alphabetic';
+      c.fillText(s, x, b);
+      c.restore();
+    }
+  };
+}
+
+function texFracBox(ctx, a, b, size, color) {
+  const axis = size * 0.26;
+  const pad = size * 0.16;
+  const w = Math.max(a.w, b.w) + size * 0.34;
+  const h = axis + pad + a.h + a.d * 0.5;
+  const d = Math.max(0, pad + b.h + b.d - axis);
+  return {
+    w: w, h: h, d: d,
+    draw: function (c, x, base) {
+      const ruleY = base - axis;
+      a.draw(c, x + (w - a.w) / 2, ruleY - pad - a.d * 0.4);
+      b.draw(c, x + (w - b.w) / 2, ruleY + pad + b.h);
+      c.save();
+      c.fillStyle = color;
+      c.fillRect(x + size * 0.04, ruleY - Math.max(1.2, size * 0.035), w - size * 0.08, Math.max(1.2, size * 0.045));
+      c.restore();
+    }
+  };
+}
+
+function texSqrtBox(ctx, a, size, color) {
+  const signW = size * 0.56;
+  const w = signW + a.w + size * 0.12;
+  return {
+    w: w, h: a.h + size * 0.18, d: a.d,
+    draw: function (c, x, base) {
+      c.save();
+      c.font = '500 ' + (size * 1.06) + 'px ' + TEX_FONT;
+      c.fillStyle = color;
+      c.textAlign = 'left';
+      c.textBaseline = 'alphabetic';
+      c.fillText('√', x, base);
+      c.restore();
+      a.draw(c, x + signW + size * 0.02, base);
+      c.save();
+      c.fillStyle = color;
+      c.fillRect(x + signW - size * 0.02, base - a.h - size * 0.10, w - signW, Math.max(1.1, size * 0.035));
+      c.restore();
+    }
+  };
+}
+
+function texBigBox(ctx, sym, size, color) {
+  const isLim = sym === 'lim';
+  const fs = isLim ? size : size * 1.42;
+  ctx.save();
+  ctx.font = '500 ' + fs + 'px ' + TEX_FONT;
+  const w = ctx.measureText(sym).width;
+  ctx.restore();
+  return {
+    w: w + size * 0.05,
+    h: isLim ? size * 0.72 : size * 0.92,
+    d: isLim ? size * 0.24 : size * 0.46,
+    draw: function (c, x, b) {
+      c.save();
+      c.font = '500 ' + fs + 'px ' + TEX_FONT;
+      c.fillStyle = color;
+      c.textAlign = 'left';
+      c.textBaseline = 'alphabetic';
+      c.fillText(sym, x, b);
+      c.restore();
+    }
+  };
+}
+
+function texScriptBox(base, sup, sub, size) {
+  const gap = size * 0.04;
+  const w = base.w + gap + Math.max(sup ? sup.w : 0, sub ? sub.w : 0);
+  const upH = sup ? size * 0.12 + sup.h : 0;
+  const dnD = sub ? size * 0.12 + sub.d : 0;
+  return {
+    w: w,
+    h: Math.max(base.h, upH + (sup ? sup.d : 0) + size * 0.30),
+    d: Math.max(base.d, dnD + (sub ? sub.h : 0) - size * 0.42),
+    draw: function (c, x, b) {
+      base.draw(c, x, b);
+      const sx = x + base.w + gap;
+      if (sup) sup.draw(c, sx, b - size * 0.44 - sup.d);
+      if (sub) sub.draw(c, sx, b + size * 0.32 + sub.h);
+    }
+  };
+}
+
+function texBoxOf(ctx, node, size, color) {
+  if (!node) return texTxtBox(ctx, '', size, color);
+  if (node.t === 'txt') return texTxtBox(ctx, node.s, size, color);
+  if (node.t === 'seq') return texHBox(ctx, node.items, size, color);
+  if (node.t === 'frac') {
+    return texFracBox(ctx, texBoxOf(ctx, node.a, size * 0.84, color), texBoxOf(ctx, node.b, size * 0.84, color), size, color);
+  }
+  if (node.t === 'sqrt') return texSqrtBox(ctx, texBoxOf(ctx, node.a, size * 0.96, color), size, color);
+  if (node.t === 'big') return texBigBox(ctx, node.v, size, color);
+  return texTxtBox(ctx, '', size, color);
+}
+
+function texHBox(ctx, items, size, color) {
+  const boxes = items.map(function (it) {
+    let base = texBoxOf(ctx, it.base, size, color);
+    if (!it.sup && !it.sub) return base;
+    const sc = size * 0.64;
+    const sup = it.sup ? texBoxOf(ctx, it.sup, sc, color) : null;
+    const sub = it.sub ? texBoxOf(ctx, it.sub, sc, color) : null;
+    return texScriptBox(base, sup, sub, size);
+  });
+  let w = 0, h = 0, d = 0;
+  boxes.forEach(function (b) { w += b.w; h = Math.max(h, b.h); d = Math.max(d, b.d); });
+  return {
+    w: w, h: h, d: d,
+    draw: function (c, x, base) {
+      let cx = x;
+      boxes.forEach(function (b) { b.draw(c, cx, base); cx += b.w; });
+    }
+  };
+}
+
+function texBox(ctx, src, size, color) {
+  return texBoxOf(ctx, texParse(src), size, color);
+}
+
+/* 画一行（含数学）文本；align: left/center/right，y 为基线 */
+function drawMath(ctx, src, x, y, size, color, align, weight) {
+  const box = texBox(ctx, src, size, color);
+  let dx = x;
+  if (align === 'center') dx = x - box.w / 2;
+  else if (align === 'right') dx = x - box.w;
+  box.draw(ctx, dx, y);
+  return box;
+}
+function mathWidth(ctx, src, size) {
+  return texBox(ctx, src, size, '#000').w;
+}
+/* 把字号压到能放进 maxW 的最大值 */
+function fitMathSize(ctx, src, maxW, maxSize, minSize) {
+  let s = maxSize;
+  while (s > minSize && mathWidth(ctx, src, s) > maxW) s -= 1;
+  if (mathWidth(ctx, src, s) > maxW) {
+    const w = mathWidth(ctx, src, s) || 1;
+    s = Math.max(minSize * 0.7, s * maxW / w);
+  }
+  return s;
+}
+
+/* ============================================================
+   Part B3 — 平文本 → LaTeX 源码
+   ============================================================ */
+const TEX_SUB_MAP = { '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4', '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9', 'ₓ': 'x', 'ₙ': 'n', '₊': '+', '₋': '−' };
+const TEX_SUP_MAP = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', 'ˣ': 'x', 'ⁿ': 'n', '⁺': '+', '⁻': '−' };
+
+function texify(src) {
+  let s = String(src);
+  // 1) Unicode 上下标 → ^{} _{}
+  s = s.replace(/[\u2080-\u209c]+/g, function (m) {
+    let t = '';
+    for (const ch of m) t += (TEX_SUB_MAP[ch] || ch);
+    return '_{' + t + '}';
+  });
+  s = s.replace(/[\u2070-\u207f\u02e3]+/g, function (m) {
+    let t = '';
+    for (const ch of m) t += (TEX_SUP_MAP[ch] || ch);
+    return '^{' + t + '}';
+  });
+  // 2) ^(...) → ^{...}；^X → ^{X}
+  s = s.replace(/\^\(([^()]*)\)/g, '^{$1}');
+  for (let k = 0; k < 3; k++) {
+    s = s.replace(/\^([^\s^{}()（）,，+=×·/]|−\w+)/g, function (m, ch) { return '^{' + ch + '}'; });
+  }
+  // 3) 分数：简单原子 a/b → \frac{a}{b}
+  const atom = '(?:\\d+π|π\\d+|\\d+√\\w+|\\d+(?:\\.\\d+)?|π|√\\w+|√π|√\\{\\d+\\}|[a-zA-Z]\\^\\{[^{}]*\\}|[a-zA-Z]|e\\^\\{[^{}]*\\})';
+  s = s.replace(new RegExp('(^|[^\\w\\^\\{\\}\\\\])(' + atom + ')\\s*/\\s*(' + atom + ')(?![\\w\\^])', 'g'),
+    function (m, pre, a, b) { return pre + '\\frac{' + a + '}{' + b + '}'; });
+  // 4) √X → \sqrt{X}
+  s = s.replace(/√\(([^()]*)\)/g, '\\sqrt{$1}');
+  s = s.replace(/√(π|\d+|[a-zA-Z])/g, '\\sqrt{$1}');
+  s = s.replace(/√/g, '\\sqrt ');
+  // 5) 积分号
+  s = s.replace(/∮/g, '\\oint ');
+  s = s.replace(/∬/g, '\\iint ');
+  s = s.replace(/∫/g, '\\int ');
+  // 6) 希腊字母与常用符号交给引擎直接画字符；只处理 \lim 之类
+  s = s.replace(/lim(?=\s*[_{nN])/g, '\\lim ');
+  return s;
+}
 /* ============================================================
    Part C — 五轮题目生成器（难度 1~5，可被卡牌翻倍）
    ============================================================ */
@@ -1413,7 +1714,8 @@ function genGeo(d) {
     ]);
     return {
       text: '在 △ABC 中，AB = AC，∠A = ' + a + '°。\n下列结论一定正确的是',
-      options: m.options, correct: m.correct, answer: base + '°'
+      options: m.options, correct: m.correct, answer: base + '°',
+      fig: { type: 'iso', angleText: '∠A = ' + a + '°' }
     };
   }
   if (t === 'sim') {
@@ -1422,7 +1724,8 @@ function genGeo(d) {
     const m = mcq(res, [a + ' : ' + b, (a * a * a) + ' : ' + (b * b * b), (a + b) + ' : ' + (a * b)]);
     return {
       text: '△ABC ∽ △DEF，相似比为 ' + a + ' : ' + b + '。\n则它们的面积比为',
-      options: m.options, correct: m.correct, answer: res
+      options: m.options, correct: m.correct, answer: res,
+      fig: { type: 'sim', angleText: '相似比 ' + a + ' : ' + b }
     };
   }
   if (t === 'mid') {
@@ -1431,7 +1734,8 @@ function genGeo(d) {
     const m = mcq(res, [String(edge), String(edge * 2), String(edge / 4), String(edge / 2 + 2)]);
     return {
       text: '在 △ABC 中，D、E 分别是 AB、AC 的中点，\nBC = ' + edge + '。则 DE 的长度为',
-      options: m.options, correct: m.correct, answer: res
+      options: m.options, correct: m.correct, answer: res,
+      fig: { type: 'mid', baseText: 'BC = ' + edge }
     };
   }
   if (t === 'circle') {
@@ -1440,7 +1744,8 @@ function genGeo(d) {
     const m = mcq(res, [String(th * 2) + '°', String(180 - th) + '°', String(90 - th) + '°', String(th + 10) + '°']);
     return {
       text: '圆 O 中，∠BOC = ' + (th * 2) + '°（O 为圆心）。\n同弧 BC 所对的圆周角 ∠BAC 等于',
-      options: m.options, correct: m.correct, answer: res
+      options: m.options, correct: m.correct, answer: res,
+      fig: { type: 'circleAngle', centerText: '∠BOC = ' + (th * 2) + '°' }
     };
   }
   if (t === 'pyth') {
@@ -1449,7 +1754,8 @@ function genGeo(d) {
     const m = mcq(res, [String(tri[0] + tri[1]), String(tri[2] + 1), String(tri[2] - 1), String(tri[0] * tri[1])]);
     return {
       text: 'Rt△ABC 中，∠C = 90°，AC = ' + tri[0] + '，BC = ' + tri[1] + '。\n则斜边 AB 的长为',
-      options: m.options, correct: m.correct, answer: res
+      options: m.options, correct: m.correct, answer: res,
+      fig: { type: 'right', acText: 'AC = ' + tri[0], bcText: 'BC = ' + tri[1] }
     };
   }
   if (t === 'poly') {
@@ -1459,7 +1765,8 @@ function genGeo(d) {
       String((n - 2) * 180 / (n + 1)) + '°', String(180 - 360 / n + 5) + '°']);
     return {
       text: '正 ' + n + ' 边形的一个内角度数为',
-      options: m.options, correct: m.correct, answer: res
+      options: m.options, correct: m.correct, answer: res,
+      fig: { type: 'poly', n: n, angleText: '正 ' + n + ' 边形' }
     };
   }
   // cyclic
@@ -1468,7 +1775,8 @@ function genGeo(d) {
   const m = mcq(res, [String(a) + '°', String(180 + a) + '°', String(90 - a) + '°', String(180 - a + 10) + '°']);
   return {
     text: '四边形 ABCD 内接于圆 O，∠A = ' + a + '°。\n则 ∠C 的度数为',
-    options: m.options, correct: m.correct, answer: res
+    options: m.options, correct: m.correct, answer: res,
+    fig: { type: 'cyclic', angleText: '∠A = ' + a + '°' }
   };
 }
 
@@ -1530,7 +1838,7 @@ function genIntegral(d) {
     () => {
       const res = '√π';
       const m = mcq(res, ['π', '√(2π)', '1', 'π/2']);
-      return { text: '计算高斯积分：\n∫₋∞^∞ e^(−x²) dx', options: m.options, correct: m.correct, answer: res };
+      return { text: '计算高斯积分：\n∫_{-∞}^{∞} e^(−x²) dx', options: m.options, correct: m.correct, answer: res };
     },
     () => {
       const res = '2';
@@ -1679,7 +1987,7 @@ function genBeyond(d) {
     const res = '√(π/' + a + ')';
     const m = mcq(res, ['√(π·' + a + ')', 'π/' + a, '√(2π/' + a + ')', '√π/' + a]);
     return {
-      text: '超越·广义积分\n计算：\n∫₋∞^∞ e^(−' + a + 'x²) dx',
+      text: '超越·广义积分\n计算：\n∫_{-∞}^{∞} e^(−' + a + 'x²) dx',
       options: m.options, correct: m.correct, answer: res
     };
   }
@@ -1857,14 +2165,14 @@ function genOvertime(d) {
   }
 
   if (kind === 'gaussPoly') {
-    // ∫₋∞^∞ (a x² + b x + c) e^(−x²) dx = (a/2 + c)√π
+    // ∫_{-∞}^{∞} (a x² + b x + c) e^(−x²) dx = (a/2 + c)√π
     const a = R.int(1, 9), b = R.int(-9, 9), c = R.int(-9, 9);
     const num = a + 2 * c;
     const res = (num === 0 ? '0' : '(' + num + '√π)/2');
     const m = mcq(res, ['(' + (num + 2) + '√π)/2', '√π/' + (Math.abs(num) + 3), '(' + num + 'π)/2',
       '−(' + num + '√π)/2', '√(π·' + (Math.abs(num) + 2) + ')'], 5);
     return {
-      text: '加时·高斯型嵌套\n∫₋∞^∞ (' + polyStr([{ c: a, p: 2 }, { c: b, p: 1 }, { c: c, p: 0 }]) + ') e^(−x²) dx =',
+      text: '加时·高斯型嵌套\n∫_{-∞}^{∞} (' + polyStr([{ c: a, p: 2 }, { c: b, p: 1 }, { c: c, p: 0 }]) + ') e^(−x²) dx =',
       options: m.options, correct: m.correct, answer: res
     };
   }
@@ -2006,6 +2314,7 @@ function makeQuestion(round, difficulty) {
   q.round = round;
   return q;
 }
+
 /* ============================================================
    Part D — CRT 画面渲染 · 游戏状态机 · 交互 · 主循环
    ============================================================ */
@@ -2378,19 +2687,22 @@ function drawQuestion(c, W, H, t) {
   c.stroke();
   text(c, diffLabel, W - 42 - dw / 2, 116, 20, q.difficulty >= 6 ? RED : AMBER, 'center', '700', MONO);
 
-  // 题干
-  const lines = wrap(c, q.text, W - 140, 42, '400');
-  const lineH = lines.length >= 6 ? 42 : (lines.length >= 4 ? 48 : 56);
-  const startY = Math.min(290, 200 + (3 - lines.length) * 18);
+  // 题干（LaTeX 排版）
+  const qMaxW = q.fig ? W - 470 : W - 140;
+  const rawLines = q.text.split('\n').map(s => s.trim()).filter(Boolean);
+  const lines = [];
+  rawLines.forEach(p => wrapMath(c, p, qMaxW, 36).forEach(l => lines.push(l)));
+  let qsize = 42;
+  lines.forEach(ln => { qsize = Math.min(qsize, fitMathSize(c, texify(ln), qMaxW, 42, 22)); });
+  const lineH = Math.max(qsize * 1.5, 46);
+  const startY = Math.min(268, 176 + (3 - lines.length) * 12);
   let y = 0;
-  c.save();
-  glow(c, 'rgba(90,255,175,.35)', 10);
   lines.forEach((ln, i) => {
-    const size = fitSize(c, ln, W - 140, 42, 24, '400');
-    text(c, ln, W / 2, startY + i * lineH, size, '#e6fff2', 'center', '400');
+    drawMath(c, texify(ln), q.fig ? 60 + qMaxW / 2 : W / 2, startY + i * lineH, qsize, '#e6fff2', 'center');
     y = startY + i * lineH;
   });
-  noGlow(c);
+  // 几何题插图（右侧）
+  if (q.fig) drawFigure(c, q.fig, W - 220, 232, 300, 200, 'rgba(190,255,220,0.9)');
 
   // 选项：短答案 2 列（4 项 2×2 / 5 项 3 行），长句子改单列通栏
   const nOpt = q.options.length;
@@ -2422,9 +2734,9 @@ function drawQuestion(c, W, H, t) {
     noGlow(c);
     text(c, letters[i], x + 28, y + bh / 2, single ? 24 : (twoRow ? 38 : 32), sel ? GREEN : AMBER, 'center', '700', MONO);
     const size = single
-      ? fitSize(c, opt, bw - 76, 22, 14, '500')
-      : fitSize(c, opt, bw - 78, twoRow ? 28 : 24, twoRow ? 15 : 13, '500');
-    text(c, opt, x + 58, y + bh / 2, size, sel ? '#d6ffe8' : 'rgba(224,255,238,0.9)', 'left', '500');
+      ? fitMathSize(c, texify(opt), bw - 76, 24, 14)
+      : fitMathSize(c, texify(opt), bw - 78, twoRow ? 30 : 26, twoRow ? 15 : 13);
+    drawMath(c, texify(opt), x + 58, y + bh / 2, size, sel ? '#d6ffe8' : 'rgba(224,255,238,0.9)', 'left');
     c.restore();
   });
 
@@ -2613,6 +2925,177 @@ function prettyMath(s) {
     .replace(/\^([0-9x])/g, (m, d) => sup(d));
 }
 
+/* ---------------- 几何插图 ---------------- */
+function figLine(c, x1, y1, x2, y2, color, w) {
+  c.save();
+  c.strokeStyle = color;
+  c.lineWidth = w || 2.4;
+  c.lineCap = 'round';
+  c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+  c.restore();
+}
+function figDot(c, x, y, color) {
+  c.save();
+  c.fillStyle = color;
+  c.beginPath(); c.arc(x, y, 3.6, 0, Math.PI * 2); c.fill();
+  c.restore();
+}
+function figText(c, s, x, y, color, size) {
+  c.save();
+  c.font = '600 ' + (size || 24) + 'px ' + CJK;
+  c.fillStyle = color;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(s, x, y);
+  c.restore();
+}
+/* 画多边形的顶点标记（小十字 / 双杠），用于等长、直角、中点 */
+function figTick(c, x1, y1, x2, y2, color, n) {
+  const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+  const dx = x2 - x1, dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len, uy = dy / len;
+  const px = -uy, py = ux;
+  const k = (n || 1);
+  for (let i = 0; i < k; i++) {
+    const off = (i - (k - 1) / 2) * 7;
+    figLine(c, mx + ux * off - px * 7, my + uy * off - py * 7,
+      mx + ux * off + px * 7, my + uy * off + py * 7, color, 2);
+  }
+}
+function figArc(c, cx, cy, r, a0, a1, color) {
+  c.save();
+  c.strokeStyle = color;
+  c.lineWidth = 2;
+  c.beginPath(); c.arc(cx, cy, r, a0, a1); c.stroke();
+  c.restore();
+}
+
+function drawFigure(c, fig, cx, cy, w, h, color) {
+  if (!fig) return;
+  const ink = color || '#2b3338';
+  const fs = Math.max(13, Math.round(Math.min(w, h) * 0.105));
+  c.save();
+  c.translate(cx - w / 2, cy - h / 2);
+  const CX = w / 2, CY = h / 2;
+  const rx = w * 0.43, ry = h * 0.43;
+  const P = (u, v) => [CX + u * rx, CY + v * ry];
+  const RED = '#a03028';
+  const L = (a, b, col, ww) => figLine(c, a[0], a[1], b[0], b[1], col || ink, ww || 2.4);
+  const T = (s, p, ox, oy, col, sz) => figText(c, s, p[0] + (ox || 0), p[1] + (oy || 0), col || ink, sz || fs);
+
+  if (fig.type === 'iso') {
+    const A = P(0, -0.9), B = P(-0.82, 0.55), C = P(0.82, 0.55);
+    L(A, B); L(A, C); L(B, C);
+    figTick(c, A[0], A[1], B[0], B[1], ink, 1);
+    figTick(c, A[0], A[1], C[0], C[1], ink, 1);
+    figArc(c, A[0], A[1], fs * 1.1, Math.PI / 2 - 0.55, Math.PI / 2 + 0.55, RED);
+    T('A', A, 0, -fs * 0.85);
+    T('B', B, -fs * 0.7, fs * 0.75);
+    T('C', C, fs * 0.7, fs * 0.75);
+    if (fig.angleText) T(fig.angleText, B, (C[0] - B[0]) / 2, fs * 2.1, RED, Math.round(fs * 0.92));
+  } else if (fig.type === 'mid') {
+    const A = P(0, -0.94), B = P(-0.86, 0.86), C = P(0.86, 0.86);
+    const D = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
+    const E = [(A[0] + C[0]) / 2, (A[1] + C[1]) / 2];
+    L(A, B); L(A, C); L(B, C); L(D, E, RED, 2.2);
+    figDot(c, D[0], D[1], ink); figDot(c, E[0], E[1], ink);
+    T('A', A, 0, -fs * 0.85);
+    T('B', B, -fs * 0.7, fs * 0.75);
+    T('C', C, fs * 0.7, fs * 0.75);
+    T('D', D, -fs * 0.7, 0, ink, Math.round(fs * 0.9));
+    T('E', E, fs * 0.7, 0, ink, Math.round(fs * 0.9));
+    if (fig.baseText) T(fig.baseText, B, (C[0] - B[0]) / 2, -fs * 0.95, RED, Math.round(fs * 0.9));
+  } else if (fig.type === 'right') {
+    const Cc = P(-0.86, 0.86), Bb = P(0.86, 0.86), Aa = P(-0.86, -0.9);
+    L(Aa, Cc); L(Cc, Bb); L(Bb, Aa);
+    const s = fs * 0.75;
+    L([Cc[0] + s, Cc[1]], [Cc[0] + s, Cc[1] - s], RED, 2);
+    L([Cc[0], Cc[1] - s], [Cc[0] + s, Cc[1] - s], RED, 2);
+    T('A', Aa, 0, -fs * 0.85);
+    T('C', Cc, -fs * 0.7, fs * 0.75);
+    T('B', Bb, fs * 0.7, fs * 0.75);
+    if (fig.acText) T(fig.acText, Aa, (Cc[0] - Aa[0]) / 2 + fs * 1.9, (Cc[1] - Aa[1]) / 2, RED, Math.round(fs * 0.88));
+    if (fig.bcText) T(fig.bcText, Cc, (Bb[0] - Cc[0]) / 2, -fs * 0.95, RED, Math.round(fs * 0.88));
+  } else if (fig.type === 'circleAngle') {
+    const r = Math.min(w, h) * 0.355, ox = CX, oy = CY - fs * 0.55;
+    c.save(); c.strokeStyle = ink; c.lineWidth = 2.2;
+    c.beginPath(); c.arc(ox, oy, r, 0, Math.PI * 2); c.stroke(); c.restore();
+    figDot(c, ox, oy, ink);
+    T('O', [ox, oy], -fs * 1.35, fs * 1.05, ink, Math.round(fs * 0.9));
+    const a0 = -Math.PI / 2 - 0.62, a1 = -Math.PI / 2 + 0.62;
+    const B = [ox + r * Math.cos(a0), oy + r * Math.sin(a0)];
+    const C = [ox + r * Math.cos(a1), oy + r * Math.sin(a1)];
+    const A = [ox + r * Math.cos(0.35), oy + r * Math.sin(0.35)];
+    L([ox, oy], B, ink, 2); L([ox, oy], C, ink, 2);
+    L(A, B, RED, 2); L(A, C, RED, 2);
+    T('B', B, -fs * 0.35, -fs * 0.8, ink, Math.round(fs * 0.9));
+    T('C', C, fs * 0.65, -fs * 0.35, ink, Math.round(fs * 0.9));
+    T('A', A, fs * 0.75, fs * 0.35, ink, Math.round(fs * 0.9));
+    if (fig.centerText) T(fig.centerText, [ox, oy], 0, r + fs * 1.0, RED, Math.round(fs * 0.85));
+  } else if (fig.type === 'cyclic') {
+    const r = Math.min(w, h) * 0.355, ox = CX, oy = CY - fs * 0.5;
+    c.save(); c.strokeStyle = 'rgba(60,70,80,0.5)'; c.lineWidth = 2;
+    c.beginPath(); c.arc(ox, oy, r, 0, Math.PI * 2); c.stroke(); c.restore();
+    const ang = [-2.35, -0.62, 0.62, 2.35];
+    const Q = ang.map(a => [ox + r * Math.cos(a), oy + r * Math.sin(a)]);
+    for (let i = 0; i < 4; i++) L(Q[i], Q[(i + 1) % 4], ink, 2.2);
+    ['A', 'B', 'C', 'D'].forEach((lb, i) => {
+      const dx = Q[i][0] - ox, dy = Q[i][1] - oy;
+      const l = Math.hypot(dx, dy) || 1;
+      T(lb, Q[i], dx / l * fs * 0.95, dy / l * fs * 0.95, ink, Math.round(fs * 0.9));
+    });
+    figDot(c, ox, oy, ink);
+    T('O', [ox, oy], -fs * 1.35, fs * 1.05, ink, Math.round(fs * 0.85));
+    if (fig.angleText) T(fig.angleText, [ox, oy], 0, r + fs * 0.95, RED, Math.round(fs * 0.85));
+  } else if (fig.type === 'poly') {
+    const n = fig.n || 6, r = Math.min(w, h) * 0.345, ox = CX, oy = CY + fs * 0.9;
+    const Q = [];
+    for (let i = 0; i < n; i++) {
+      const a = -Math.PI / 2 + i * Math.PI * 2 / n;
+      Q.push([ox + r * Math.cos(a), oy + r * Math.sin(a)]);
+    }
+    c.save(); c.strokeStyle = ink; c.lineWidth = 2.2;
+    c.beginPath(); c.moveTo(Q[0][0], Q[0][1]);
+    for (let i = 1; i < n; i++) c.lineTo(Q[i][0], Q[i][1]);
+    c.closePath(); c.stroke(); c.restore();
+    figDot(c, ox, oy, ink);
+    T('O', [ox, oy], -fs * 1.35, fs * 1.05, ink, Math.round(fs * 0.85));
+    if (fig.angleText) T(fig.angleText, [ox, oy], 0, -r - fs * 0.9, RED, Math.round(fs * 0.85));
+  } else if (fig.type === 'sim') {
+    const base = CY + ry * 0.85;
+    const tri = (ox, hh, hw, lb) => {
+      const A = [ox, base - hh], B = [ox - hw, base], C = [ox + hw, base];
+      L(A, B, ink, 2.2); L(A, C, ink, 2.2); L(B, C, ink, 2.2);
+      T(lb, [ox, base], 0, fs * 0.75, ink, Math.round(fs * 0.85));
+    };
+    tri(CX - rx * 0.52, ry * 1.05, rx * 0.34, '△ABC');
+    tri(CX + rx * 0.52, ry * 1.5, rx * 0.48, '△DEF');
+    if (fig.angleText) T(fig.angleText, [CX, CY], 0, -ry * 0.95, RED, Math.round(fs * 0.85));
+  }
+  c.restore();
+}
+
+
+function wrapMath(c, para, maxW, size) {
+  const lines = [];
+  const brk = '，。；、：）》）,.;:)]%';
+  let cur = '';
+  for (let i = 0; i < para.length; i++) {
+    const ch = para[i];
+    if (cur && mathWidth(c, texify(cur + ch), size) > maxW) {
+      let cut = -1;
+      for (let j = cur.length - 1; j >= Math.max(1, cur.length - 14); j--) {
+        if (brk.indexOf(cur[j]) >= 0) { cut = j; break; }
+      }
+      if (cut >= 0) { lines.push(cur.slice(0, cut + 1)); cur = cur.slice(cut + 1) + ch; }
+      else { lines.push(cur); cur = ch; }
+    } else cur += ch;
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
 function drawHandPaper(force) {
   const q = screen.q;
   if (!q || !q.options) return;
@@ -2654,20 +3137,14 @@ function drawHandPaper(force) {
   c.lineWidth = 2;
   c.beginPath(); c.moveTo(52, 108); c.lineTo(W - 52, 108); c.stroke();
 
-  // 题干：每段先压成一行，实在放不下再均衡拆成两行
-  const MAXW = W - 160;
+  // 题干：先用 LaTeX 排版，再按宽度缩放（有插图时题干走左栏，插图占右栏）
+  const hasFig = !!q.fig;
+  const MAXW = hasFig ? W * 0.52 - 70 : W - 170;
   const block = [];
-  const QTX = prettyMath(q.text);
-  QTX.split('\n').forEach(raw => {
-    const para = raw.trim();
-    if (!para) return;
-    // 1) 一行放得下，且字号不小于 40
-    const s1 = fitSize(c, para, MAXW, 54, 40, '500');
-    font(c, s1, '500');
-    if (c.measureText(para).width <= MAXW) { block.push({ t: para, size: s1 }); return; }
-
-    // 2) 在运算符处均衡拆成两行
-    // 优先在括号外的运算符处拆，其次括号内
+  const paras = q.text.split('\n').map(s => s.trim()).filter(Boolean);
+  // 一行太长就先按运算符拆两行
+  const splitLong = (para) => {
+    if (mathWidth(c, texify(para), 40) <= MAXW) return [para];
     const cands = [];
     let depth = 0;
     for (let i = 2; i < para.length - 2; i++) {
@@ -2675,37 +3152,36 @@ function drawHandPaper(force) {
       if (ch === '(' || ch === '（') depth++;
       else if (ch === ')' || ch === '）') depth--;
       if ('+−-×·=/'.indexOf(ch) < 0) continue;
-      const a = para.slice(0, i).trim();
-      const b2 = para.slice(i).trim();
+      const a = para.slice(0, i).trim(), b2 = para.slice(i).trim();
       if (!a || !b2) continue;
-      cands.push({ a, b: b2, d: depth, bal: Math.abs(a.length - b2.length) });
+      cands.push({ a: a, b: b2, d: depth, bal: Math.abs(a.length - b2.length) });
     }
     let pool = cands.filter(o => o.d === 0);
     if (!pool.length) pool = cands;
-    let best = null, bestScore = 1e9;
+    if (!pool.length) return [para];
+    let best = pool[0], bs = 1e9;
     pool.forEach(o => {
-      font(c, 46, '500');
-      const wm = Math.max(c.measureText(o.a).width, c.measureText(o.b).width);
-      const score = wm + o.bal * 6;
-      if (score < bestScore) { bestScore = score; best = [o.a, o.b]; }
+      const wm = Math.max(mathWidth(c, texify(o.a), 44), mathWidth(c, texify(o.b), 44));
+      const sc = wm + o.bal * 6;
+      if (sc < bs) { bs = sc; best = o; }
     });
-    if (best) {
-      const longer = best[0].length > best[1].length ? best[0] : best[1];
-      const s2 = fitSize(c, longer, MAXW, 46, 33, '500');
-      block.push({ t: best[0], size: s2 });
-      block.push({ t: best[1], size: s2 });
-      return;
-    }
-    wrap(c, para, MAXW, 32, '500').forEach(ln => block.push({ t: ln, size: 32 }));
+    return [best.a, best.b];
+  };
+  paras.forEach(p => wrapMath(c, p, MAXW, 44).forEach(l => block.push(l)));
+
+  // 统一字号：所有行共用，取能放下的最大值
+  let qsize = 52;
+  block.forEach(l => { qsize = Math.min(qsize, fitMathSize(c, texify(l), MAXW, 52, 26)); });
+  qsize = Math.max(20, qsize);
+
+  let qy = block.length <= 2 ? 232 : 206;
+  block.forEach(l => {
+    const bx0 = drawMath(c, texify(l), hasFig ? 64 : W / 2, qy, qsize, INK, hasFig ? 'left' : 'center');
+    qy += Math.max(qsize * 1.28, bx0.h + bx0.d + 16);
   });
-  let qy = 210 + Math.max(0, (2 - block.length)) * 40;
-  // 各行统一字号，避免同一道题里大小参差
-  const uni = block.reduce((m, b2) => Math.min(m, b2.size), 999);
-  block.forEach(b2 => { b2.size = uni; });
-  block.forEach(b2 => {
-    text(c, b2.t, W / 2, qy, b2.size, INK, 'center', '500');
-    qy += b2.size * 1.36 + 10;
-  });
+
+  // 几何题插图（右栏，题干左侧）
+  if (hasFig) drawFigure(c, q.fig, W * 0.74, 250, 340, 250, '#2b3338');
 
   // 选项
   const bw = W - 140, bx = 70;
@@ -2727,9 +3203,9 @@ function drawHandPaper(force) {
     c.stroke();
     // 字母
     text(c, 'ABCDE'[i], bx + 46, yc, q.options.length >= 5 ? 32 : 38, isChosen || (reveal && isRight) ? ink : '#8a5a12', 'center', '700', MONO);
-    // 选项文字
-    const os = fitSize(c, opt, bw - 140, q.options.length >= 5 ? 28 : 34, q.options.length >= 5 ? 15 : 17, '500');
-    text(c, opt, bx + 90, yc, os, ink, 'left', '500');
+    // 选项文字（LaTeX 排版）
+    const os = fitMathSize(c, texify(opt), bw - 150, q.options.length >= 5 ? 28 : 34, 14);
+    drawMath(c, texify(opt), bx + 90, yc + os * 0.34, os, ink, 'left');
     // 对错标记
     if (reveal && isRight) text(c, '✓', bx + bw - 44, yc, 36, INK_OK, 'center', '700');
     if (reveal && isChosen && !isRight) text(c, '✕', bx + bw - 44, yc, 36, INK_BAD, 'center', '700');
@@ -2850,6 +3326,7 @@ const G = {
   timeLeft: 30,
   pNextDouble: false,
   cNextDouble: false,
+  pMul: 1, cMul: 1,          // 加压可叠加：×2 → ×4（封顶）
   pNextSkip: false,
   cNextSkip: false,
   pExtra: false,
@@ -2992,7 +3469,10 @@ function updatePapers(dt, t) {
 
 /* ---------------- 卡牌 ---------------- */
 function drawRandomCard() {
-  return R.pick(CARD_KEYS);
+  let pool = CARD_KEYS.slice();
+  // 加时赛没有“下一张纸条”，突袭整张禁用，直接不发放
+  if (G.overtime) pool = pool.filter(k => k !== 'extra');
+  return R.pick(pool);
 }
 
 function addCard(side, cid) {
@@ -3020,10 +3500,20 @@ function tryPlayCard(i) {
     toast('加时赛不能用【突袭】：题目本来就不会停', false);
     return;
   }
-  // 透视只在选择阶段有意义
+  // 冷却：燃烧值已经是 0 就别浪费
+  if (cid === 'cool' && G.pBurn <= 0) {
+    hint('你的燃烧值已经是 0，冷却没有意义');
+    return;
+  }
+  // 透视只在选择阶段有意义，加时赛没有纸条
   if (cid === 'peek' && G.phase !== 'select') {
     hint('透视只能在选纸条时使用');
     return;
+  }
+  // 窃取：对方没牌 / 自己手牌已满，都别白扔
+  if (cid === 'steal') {
+    if (!G.crtHand.length) { hint('CRT 手上没有牌，窃取不到东西'); return; }
+    if (G.hand.length >= 5) { hint('你自己的手牌已经满了，抢来也没处放'); return; }
   }
   // 突袭每回合最多两张
   if (cid === 'extra' && G.pExtraUsed >= 2) {
@@ -3046,9 +3536,10 @@ function applyCard(side, cid) {
     toast((side === 'p' ? '你' : 'CRT') + ' 使用【冷却】：' + (side === 'p' ? '大脑' : 'CRT') + '燃烧值 −' + v, side === 'p');
     castBanner(side, cid, (side === 'p' ? '大脑' : 'CRT') + '燃烧值 −' + v);
   } else if (cid === 'double') {
-    if (side === 'p') G.cNextDouble = true; else G.pNextDouble = true;
-    toast((side === 'p' ? '你' : 'CRT') + ' 使用【加压】：对方的下一张纸条难度 ×2', side === 'p');
-    castBanner(side, cid, '对方下一张纸条 难度 ×2');
+    if (side === 'p') G.cMul = Math.min(4, G.cMul * 2); else G.pMul = Math.min(4, G.pMul * 2);
+    const m = side === 'p' ? G.cMul : G.pMul;
+    toast((side === 'p' ? '你' : 'CRT') + ' 使用【加压】：对方下一张纸条难度 ×' + m, side === 'p');
+    castBanner(side, cid, '对方下一张纸条 难度 ×' + m);
   } else if (cid === 'skip') {
     const now = useSkip(side);
     const msg = side === 'p'
@@ -3083,12 +3574,14 @@ function applyCard(side, cid) {
       toast('CRT 使用【突袭】：你本回合多答一题（' + G.cExtraUsed + '/2）', false);
     }
   } else if (cid === 'conf') {
-    // 自信：下一张纸条难度 −2；30% 超级自信 −5
+    // 自信：难度 −2（30% 超级 −5），可叠多张，加时赛 50% 超级
     const superConf = Math.random() < (G.overtime ? 0.50 : 0.30);
     const cut = superConf ? 5 : 2;
-    if (side === 'p') G.pConf = cut; else G.cConf = cut;
-    castBanner(side, cid, (superConf ? '超级自信 · 难度 −5' : '难度 −2') + '（下一张纸条）');
-    toast((superConf ? '超级自信！' : '') + (side === 'p' ? '你' : 'CRT') + ' 使用【自信】：下一张纸条难度 −' + cut + '，削到 0 以下直接作废', side === 'p');
+    if (side === 'p') G.pConf += cut; else G.cConf += cut;
+    const total = side === 'p' ? G.pConf : G.cConf;
+    castBanner(side, cid, (superConf ? '超级自信 · −5' : '难度 −2') + '（累计 −' + total + '）');
+    toast((superConf ? '超级自信！' : '') + (side === 'p' ? '你' : 'CRT') + ' 使用【自信】：下一张纸条难度 −' + cut +
+      '，已累计 −' + total + '，削到 0 以下直接作废', side === 'p');
     Sfx.tone(superConf ? 1180 : 940, 0.14, 'triangle', 0.06);
   } else if (cid === 'load') {
     // 负载：对方燃烧值 +3；5% 过载 +10
@@ -3363,6 +3856,7 @@ async function gameLoop() {
   while (G.round <= 6) {
     // 回合开场
     G.pExtraUsed = 0; G.cExtraUsed = 0;
+    G.pMul = 1; G.cMul = 1;
     G.qPerRound = roundQCount(G.round);
     // 上一回合末尾打出的突袭不丢弃，顺延到下一回合结算（G.pExtraQty / cExtraQty 保留）
     G.phase = 'round';
@@ -3421,7 +3915,7 @@ async function gameLoop() {
   await overtimeLoop();
 }
 
-/* ---------------- 加时赛：1 分钟一题，题目无穷，直到分出胜负 ---------------- */
+/* ---------------- 加时赛：和正赛同流程（选纸条→作答），题目难度 15~20、每题 60 秒，直到分出胜负 ---------------- */
 async function overtimeLoop() {
   const token = flowToken;
   G.overtime = true;
@@ -3430,10 +3924,12 @@ async function overtimeLoop() {
   G.qPerRound = 0;
   G.pExtraQty = 0;
   G.cExtraQty = 0;
+  G.pMul = 1; G.cMul = 1;
+  G.pConf = 0; G.cConf = 0;
   G.phase = 'round';
   setMode('round');
   screen.msg = '加 时 赛';
-  screen.msgSub = '六轮打完，谁都没有烧穿。\n从这里开始，题目不会结束。\n每题 60 秒，直到有一个烧毁。\n牌库还在转，牌也变得更狠。';
+  screen.msgSub = '六轮打完，谁都没有烧穿。\n从这里开始，题目不会结束。\n照旧拿桌上的纸条作答，每题 60 秒。\n牌库还在转，牌也变得更狠。';
   hint('');
   Sfx.tone(320, 0.5, 'sawtooth', 0.05);
   updateHUD();
@@ -3445,10 +3941,36 @@ async function overtimeLoop() {
     G.pExtraUsed = 0;
     G.cExtraUsed = 0;
     updateHUD();
-    await askQuestion(-1, true);
+
+    const picked = await selectPaperPhase('加时');
     if (token !== flowToken) return;
-    if (G.skipVoid) G.skipVoid = false;
+    if (picked === null) return;
+
+    if (picked === -1) {
+      // 玩家弃答：题目交给 CRT 独自处理（它自己抽一张纸）
+      await crtSoloQuestion({
+        lead: '这张纸，你不要。\n那我来。',
+        note: '你弃答',
+        keepPapers: true,
+        toast: '你跳过了这一题 · CRT 接手作答',
+        mine: true
+      });
+      if (token !== flowToken) return;
+      if (checkDefeat()) return;
+      if (k > 400) return;
+      continue;
+    }
+
+    await askQuestion(picked, false);
+    if (token !== flowToken) return;
+    if (G.skipVoid) {
+      G.skipVoid = false;
+      await voidBeat('本题作废');
+      if (token !== flowToken) return;
+    }
     if (checkDefeat()) return;
+    if (await runExtras(token)) return;
+
     // 加时赛照样抽牌
     await drawCardsPhase();
     if (token !== flowToken) return;
@@ -3551,16 +4073,23 @@ function selectPaperPhase(label) {
       return;
     }
 
-    screen.selectTitle = label === '加试' ? '【加 试】' : '';
-    screen.selectSub = label === '加试' ? '刚才那题不够，再拿一张纸条' : '';
+    screen.selectTitle = label === '加试' ? '【加 试】' : (label === '加时' ? '【加 时 赛】' : '');
+    screen.selectSub = label === '加试' ? '刚才那题不够，再拿一张纸条'
+      : (label === '加时' ? '照样挑一张 · 难度 15 以上 · 每题 60 秒' : '');
     if (label === '加试') {
       screen.msg = '加试：再拿一张。';
       screen.msgSub = '这次你逃不掉';
     }
+    if (label === '加时') {
+      screen.msg = '加时赛：还是拿一张纸条。';
+      screen.msgSub = '谁也不许停';
+    }
     if (G.peekOn) showPeek();
     hint(label === '加试'
       ? '【加试】再点一张纸条 · 这题你也要答'
-      : (G.hand.length ? '点击桌面上的一张纸条 · 也可以先用下方手牌' : '点击桌面上的一张纸条'));
+      : (label === '加时'
+        ? '【加时赛】点一张纸条作答 · 也可以先用下方手牌'
+        : (G.hand.length ? '点击桌面上的一张纸条 · 也可以先用下方手牌' : '点击桌面上的一张纸条')));
     renderHand();
 
     G.selectResolve = (idx) => {
@@ -3611,7 +4140,13 @@ async function askQuestion(paperIdx, isExtra) {
     diff = R.int(rp0.lo, rp0.hi);
   } else {
     diff = G.papers[paperIdx].diff;
-    if (G.pNextDouble) { diff *= 2; G.pNextDouble = false; toast('加压生效：题目难度翻倍！', false); }
+  }
+  // 加压：×2 可叠加（最多 ×4），加赛题同样吃加压
+  if (G.pMul > 1) {
+    const m = G.pMul;
+    G.pMul = 1;
+    diff *= m;
+    toast('加压生效：题目难度 ×' + m + '！', false);
   }
   // 自信：把这道题削掉 2 点（超级自信 5 点）；加时赛同样生效
   if (G.pConf) {
@@ -4049,6 +4584,13 @@ async function crtSoloQuestion(opts) {
     toast('【透视】生效：CRT 挑了桌上最简单的一张', false);
     Sfx.tone(880, 0.08, 'sine', 0.05);
   }
+  // 加压（玩家叠出来的）×2 可叠加，先乘再被自信削
+  if (G.cMul > 1) {
+    const m = G.cMul;
+    G.cMul = 1;
+    diff *= m;
+    toast('加压生效：CRT 这张纸条难度 ×' + m, true);
+  }
   if (G.cConf) {
     const cut = G.cConf;
     G.cConf = 0;
@@ -4063,11 +4605,6 @@ async function crtSoloQuestion(opts) {
       await voidBeat('CRT 用自信抹掉了这道题');
       return;
     }
-  }
-  if (G.cNextDouble) {
-    diff *= 2;
-    G.cNextDouble = false;
-    toast('加压生效：CRT 这张纸条难度 ×2', true);
   }
   diff = Math.max(1, Math.min(diffCap(G.round), diff));
 
@@ -4154,14 +4691,19 @@ function crtTurnStrategy() {
         // 冷却：最多 −3 燃烧值，濒死时价值飙升
         if (G.cBurn <= 0) s = 0;
         else {
-          const heal = Math.min(3, G.cBurn) / G.cLimit * 100;
+          const heal = Math.min(G.overtime ? 9 : 3, G.cBurn) / G.cLimit * 100;
           s = heal * (1 + 1.8 * Math.max(0, cF - 0.4)) + (cF > 0.85 ? 10 : 0);
         }
       } else if (cid === 'double') {
-        // 加压：对方下一张纸难度翻倍 ≈ 多烧半个难度
-        s = pPct * (1 + 1.3 * Math.max(0, pF - 0.35));
-        if (pF > 0.85) s += 6;
+        // 加压：对方下一张纸难度翻倍（可叠到 ×4）；已叠满就不打了
+        if (G.cMul >= 4) s = 0;
+        else {
+          s = pPct * (1 + 1.3 * Math.max(0, pF - 0.35));
+          if (pF > 0.85) s += 6;
+          if (G.cMul > 1) s *= 1.4;   // 已经叠了一层，再叠收益更高
+        }
       } else if (cid === 'extra') {
+        if (G.overtime) s = 0;
         // 突袭：对方多答一题；能叠加成连答两张时更值
         if (G.cExtraUsed + plays >= 2 || G.pExtraQty > 0) s = 0;
         else {
@@ -4170,7 +4712,7 @@ function crtTurnStrategy() {
           if (G.cExtraUsed >= 1) s += 2.0;
         }
       } else if (cid === 'peek') {
-        s = G.cExtraQty > 0 ? 2.6 : 1.9;
+        s = (G.cExtraQty > 0 ? 2.6 : 1.9);
       } else if (cid === 'skip') {
         // 跳过：自己免答一题，省下自身期望燃烧；越危险越值
         if (G.cSkipNext) s = 0;
@@ -4179,15 +4721,12 @@ function crtTurnStrategy() {
           if (cF > 0.82) s += 7;
         }
       } else if (cid === 'conf') {
-        // 自信：下一张纸难度 −2（可能超级 −5），低难度纸还能直接作废
-        if (G.cConf) s = 0;
-        else {
-          const minPaper = G.papers.length ? Math.min.apply(null, G.papers.map(p => p.diff)) : 99;
-          const canVoid = minPaper <= 2;
-          s = (2 * 0.5 / G.cLimit * 100) * (1 + 1.4 * Math.max(0, cF - 0.35));
-          if (canVoid) s += 3.4;
-          if (cF > 0.8) s += 2.5;
-        }
+        // 自信：可叠加，越叠越接近把纸抹平
+        const minPaper = G.papers.length ? Math.min.apply(null, G.papers.map(p => p.diff)) : 99;
+        const stack = G.cConf > 0 ? 0.45 : 1;
+        s = (2 * 0.5 / G.cLimit * 100) * (1 + 1.4 * Math.max(0, cF - 0.35)) * stack;
+        if (G.cConf + 2 >= minPaper && minPaper < 99) s += 4.0;
+        if (cF > 0.8) s += 2.5;
       } else if (cid === 'load') {
         // 负载：直接把对方烧 +3（5% 变 +10），能燒死就必打
         if (G.pBurn + 3 > G.pLimit) s = 999;
@@ -4360,6 +4899,10 @@ document.getElementById('go').addEventListener('click', () => {
 });
 
 animate();
+
+
+
+
 
 </script>
 </body>
